@@ -1,0 +1,4 @@
+# the logs only grow: two branches that both added rows keep both
+plan/run-log.md merge=union
+plan/records.jsonl merge=union
+**/records.jsonl merge=union

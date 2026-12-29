@@ -1,0 +1,52 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Animation studio</title>
+<!-- Production page. It loads the engine (src/), ONE brand module (components/brands/<brand>/rig/) and ONE scene:
+     a content piece (?piece=<content_id>) or a series' own test scene (?scene=<name>&brand=<id>&dur=<s>).
+     Settings come from the URL (see src/config.js); node render.mjs --piece=<content_id> --url prints a full one. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Permanent+Marker&display=block">
+<style>
+  html, body { margin: 0; background: #1b1820; color: #eee; font: 13px system-ui, sans-serif; }
+  main { padding: 12px; display: grid; gap: 8px; }
+  #out { width: min(100%, 540px); aspect-ratio: 9 / 16; height: auto; background: #F3EBDC; }
+  .p5Canvas { display: none !important; }
+  .bar { display: flex; gap: 10px; align-items: center; max-width: 1280px; }
+  #scrub { flex: 1; }
+  #tt { font-variant-numeric: tabular-nums; min-width: 190px; }
+  #note { color: #f6c177; }
+</style>
+<script src="node_modules/p5/lib/p5.min.js"></script>
+<script src="node_modules/p5.brush/dist/p5.brush.js"></script>
+</head>
+<body>
+<main>
+  <canvas id="out" width="1080" height="1920"></canvas>
+  <div class="bar"><input id="scrub" type="range" min="0" max="11" step="0.0417" value="0"><span id="tt">loading…</span></div>
+  <div id="note"></div>
+</main>
+<!-- the engine (nothing of a series) -->
+<script src="src/config.js"></script>
+<script src="src/core.js"></script>
+<script src="src/fx.js"></script>
+<script src="src/timeline.js"></script>
+<!-- the brand module: components/brands/<brand>/rig/brand.js, then the files it lists (character, props, sets…) -->
+<script>if (PROJECT.brandDir) document.write(`<script src="${PROJECT.brandDir}/rig/brand.js"><\/script>`);</script>
+<script>if (typeof BRAND !== 'undefined') for (const f of BRAND.files) document.write(`<script src="${PROJECT.brandDir}/rig/${f}"><\/script>`);</script>
+<!-- the brand's actors (core.js: actors and the probe): its rig functions, tagged by element ID -->
+<script>if (typeof BRAND !== 'undefined' && BRAND.actors) tagActors(BRAND.actors);</script>
+<!-- the scene: the piece's scene.js / still.js, or a fixture's src/scenes/<name>.js. A kit's helper reads MOMENTS, the film's table of
+     moments (moments.js: const MOMENTS, loaded by the scene); a film without one has an empty table, as drycall.js has it -->
+<script>window.MOMENTS = {}; if (PROJECT.sceneSrc) document.write(`<script src="${PROJECT.sceneSrc}"><\/script>`);</script>
+<script>
+  // studio.html?loop=<name> scrubs a standalone loop (LOOPS) instead of the video.
+  const q = new URLSearchParams(location.search).get('loop'); if (q && LOOPS[q]) window.LOOP = LOOPS[q];
+  // the dev page takes its shape from the canvas, and its scrub step from the frame rate
+  const out = document.getElementById('out'); out.style.aspectRatio = `${W} / ${H}`; if (W > H) out.style.width = 'min(100%, 960px)';
+  document.getElementById('scrub').step = (1 / PROJECT.fps).toFixed(4);
+  if (PROJECT.brand && typeof BRAND === 'undefined') PROJECT.notes.push(`no brand module at ${PROJECT.brandDir}/rig/brand.js: open the URL printed by node render.mjs --piece=<id> --url`);
+  document.getElementById('note').textContent = PROJECT.notes.join(' · ');
+</script>
+</body>
+</html>

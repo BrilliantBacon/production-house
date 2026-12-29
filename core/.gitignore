@@ -1,0 +1,16 @@
+# dependencies, caches
+node_modules/
+__pycache__/
+*.pyc
+
+# what the engine and the sound library write while something is tried out
+src/anim/out/
+*.mp4
+*.mov
+*.webm
+*.wav
+*.mp3
+*.m4a
+
+# what Claude keeps for one person
+.claude/

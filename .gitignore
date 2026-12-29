@@ -1,0 +1,14 @@
+# Your own projects are yours: each has a git of its own, and this one leaves them out.
+/projects/*
+!/projects/README.md
+# (a sample series for the tests, where a house has one)
+!/projects/example/
+
+# dependencies, caches, scratch
+node_modules/
+__pycache__/
+*.pyc
+/core/src/anim/out/
+
+# what Claude keeps for one person, and the link to the agent roles (made on each computer: core/src/house.py)
+/.claude/

@@ -1,0 +1,38 @@
+[Script Info]
+; {{brand}} brand captions, format "photo", aspect 4x5: 1080x1350 image (the default feed post). One file per panel is fine.
+; Every event starts at 0:00:00.00 (a still has one moment). Text stays at least 60 px from every edge.
+; Zones: top    = start the text with {\an8} and set the event MarginV to 70 (text block from y 60)
+;        bottom = start the text with {\an2} and set the event MarginV to 60 (text block up to y 1290)
+; Readable at 360 px wide (phone feed size): the Hook cap height 52 px becomes 17 px, the Sub cap 42 px becomes 14 px.
+; Keep key content inside the centre 3:4 area (1012 px wide); the 60 px margins already do that.
+; Other aspects: 1x1 (1080x1080): copy this file and set PlayResY to 1080; nothing else changes.
+;                9x16 (1080x1920, Stories): use captions-short.ass (the "short" safe box) instead.
+; Styles (sizes picked from cap heights measured with libass):
+;   Hook  = hook / title. Lilita One 84 -> cap height 52 px. White. Default zone: top.
+;   Punch = punchline. 80 -> cap 50 px. Light green. Default zone: bottom.
+;   Sub   = the character's words, narration. 68 -> cap 42 px. White. Default zone: bottom.
+;   Other = another character's words. 68 -> cap 42 px. Pale blue. Default zone: bottom.
+;   (All with a dark edge.) A film with a second language brings one more style, with a font that has its letters: the kit card names it
+;   ("caption_styles": {"second": "<the style>"}), and, when that font has no Latin letters, the letters it has ("second_letters": "0370-03FF").
+; Lines: at most 20 characters per line, at most 2 lines; break lines yourself with \N (WrapStyle 2 = no auto-wrap).
+;   At Hook size a line of 20 characters fits the safe width, in capitals too.
+; Pop for a Punch: {\t(0,120,\fscx108\fscy108)\t(120,240,\fscx100\fscy100)}. Bigger pops can push a long line out of the safe box.
+; Fonts: pass fontsdir={{home}}/fonts (src/video/finish.sh and still.sh do it from the "Brand: {{brand}}" line below).
+; Every event starts with its zone tag and sets its MarginV field (see "Zones" above); MarginL/MarginR fields stay 0.
+Title: {{brand}} captions, photo 4x5 (1080x1350)
+Brand: {{brand}}
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1350
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Hook,Lilita One,84,&H00FFFFFF,&H00FFFFFF,&H00202020,&H60202020,0,0,0,0,100,100,0,0,1,7,0,8,60,60,70,1
+Style: Punch,Lilita One,80,&H007CF2B9,&H00FFFFFF,&H00202020,&H60202020,0,0,0,0,100,100,0,0,1,7,0,2,60,60,60,1
+Style: Sub,Lilita One,68,&H00FFFFFF,&H00FFFFFF,&H00202020,&H60202020,0,0,0,0,100,100,0,0,1,6,0,2,60,60,60,1
+Style: Other,Lilita One,68,&H00F2E3CF,&H00FFFFFF,&H00202020,&H60202020,0,0,0,0,100,100,0,0,1,6,0,2,60,60,60,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text

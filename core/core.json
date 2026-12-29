@@ -1,0 +1,74 @@
+{
+ "type": "core",
+ "what": "The core of the production house: the programs, the engine, the rule pages, the agent roles and the shared library, once, for every project (core/CLAUDE.md). \"files\": what makes a version. \"never\": what in them is no part of it. \"beside\": what lies in the core and is in no version. \"links\": what every project has a link to; \"called\": the ones that have another name here. \"start\": the pages a new project begins with. \"top\": the start page, copied to the top of the house by src/house.py release.",
+ "files": [
+  "core.json",
+  "src/house.py",
+  "src/order.py",
+  "src/output.py",
+  "src/pipeline.py",
+  "src/setupreview.py",
+  "src/tokens.py",
+  "src/README.md",
+  "src/common/",
+  "src/story/",
+  "src/prod/",
+  "src/anim/",
+  "src/video/",
+  "plan/story/",
+  "plan/production/",
+  "agents/",
+  "components/rules.md",
+  "components/order-start.md",
+  "components/formats/",
+  "components/platforms/",
+  "components/themes/",
+  "components/looks/",
+  "components/styles/",
+  "components/engines/",
+  "plan/conventions.md",
+  "plan/operating-2d-season.md",
+  "plan/operating-new-series.md",
+  "plan/series/character-page-template.md",
+  "plan/series/setting-template.md",
+  "plan/series/setup-review.md",
+  "plan/series/start/",
+  "START.md"
+ ],
+ "never": [
+  "tests/",
+  "node_modules/",
+  "out/",
+  "src/common/testkit.py",
+  "src/common/testproject.py"
+ ],
+ "beside": [
+  "CLAUDE.md",
+  ".gitignore"
+ ],
+ "links": [
+  "src",
+  ".claude/agents",
+  "plan/story",
+  "plan/production",
+  "plan/series",
+  "plan/conventions.md",
+  "plan/operating-2d-season.md",
+  "plan/operating-new-series.md",
+  "components/rules.md",
+  "components/order-start.md",
+  "components/formats",
+  "components/platforms",
+  "components/themes",
+  "components/looks",
+  "components/styles",
+  "components/engines"
+ ],
+ "called": {
+  ".claude/agents": "agents"
+ },
+ "start": "plan/series/start",
+ "top": {
+  "START.md": "CLAUDE.md"
+ }
+}

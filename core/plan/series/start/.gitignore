@@ -1,0 +1,26 @@
+# caches
+__pycache__/
+*.pyc
+
+# films, sounds and frames: kept on disk, not in git (made again from their sources)
+content/**/renders/
+*.mp4
+*.mov
+*.webm
+*.wav
+*.mp3
+*.m4a
+# but a sound that was recorded or bought cannot be made again
+!components/brands/*/sound/files/*.wav
+
+# pictures to look at (contact sheets, strips, crops, the stills of a build): made again when somebody needs them. The reports and the
+# records beside them (the passes, the claims, the cues, the finish and film checks, the sign-offs) are kept: they are small, and an
+# approval that lies only on one disk is no record
+content/**/checks/*
+!content/**/checks/*.json
+!content/**/checks/*.jsonl
+content/*/build/**/*.png
+content/*/build/**/*.jpg
+
+# a Claude's own settings on this computer
+.claude/settings.local.json
