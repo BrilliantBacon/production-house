@@ -1,0 +1,4 @@
+# What the house takes that Python does not bring, each in one exact version. `python3 src/house.py python` makes the house's own Python from this
+# list (core/.venv). A newer version comes in with an update of the core: when every test passes with it, and every old picture and sound is as it was.
+numpy==2.6.0
+scipy==1.18.1

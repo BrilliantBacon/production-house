@@ -30,16 +30,16 @@ if MODE == "detect":
     from torchvision.models.detection import fasterrcnn_resnet50_fpn_v2, FasterRCNN_ResNet50_FPN_V2_Weights
     model = fasterrcnn_resnet50_fpn_v2(weights=FasterRCNN_ResNet50_FPN_V2_Weights.DEFAULT).eval().cuda().half()
     WANT = {1, *range(16, 26)}  # COCO: a person, or any animal
-    prev = W / 2
+    prev, small = W / 2, (960, 540)                                              # what the model looks at
     with torch.no_grad():
         for i in range(0, len(frames), 8):
-            batch = [torch.from_numpy(cv2.cvtColor(cv2.resize(f, (960, 540)), cv2.COLOR_BGR2RGB)).permute(2, 0, 1).cuda().half() / 255
+            batch = [torch.from_numpy(cv2.cvtColor(cv2.resize(f, small), cv2.COLOR_BGR2RGB)).permute(2, 0, 1).cuda().half() / 255
                      for f in frames[i:i + 8]]
             for out in model(batch):
                 best = None
                 for b, l, sc in zip(out["boxes"].float().cpu().numpy(), out["labels"].cpu().numpy(), out["scores"].float().cpu().numpy()):
                     if int(l) in WANT and sc > 0.5:
-                        cx = (b[0] + b[2]) / 2 * 2  # back to 1920 px
+                        cx = (b[0] + b[2]) / 2 * W / small[0]                    # in px of the film
                         area = (b[2] - b[0]) * (b[3] - b[1])
                         # prefer confident, big subjects, and continuity with the previous position
                         key = sc * area / (1 + abs(cx - prev) / W * 3)

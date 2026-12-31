@@ -20,7 +20,7 @@ the work (loudness, the encode, the captions through libass, the measuring). The
                                          render's record and the soundtrack it was mixed from (renderrec.py)
     <piece>/checks/finish.log            what finish.sh said
 Nobody types these numbers: src/prod/accept.py copies them from the report into piece.md, and refuses a report that is
-not of the final file as it is.
+not of the final file as it is. A film that was finished once (accepted, or answered by the owner) is not written again: its mend is the next version.
 --silent: a piece with no soundtrack at all (never for a cartoon video; tests).
 --sound-only: the soundtrack is finished alone, exactly as it will sound in the film, into <piece>/renders/sound-only.m4a,
 while the pictures are still being made. `vcheck.py <id> --sound-only` and `hitcheck.py <id> --sound-only` measure it. No other report is written or changed.
@@ -47,6 +47,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))        #
 import blockdiff as BD                   # noqa: E402
 import hearlib as HL                     # noqa: E402
 import kitlib as K                       # noqa: E402
+import outputlib as OUT                  # noqa: E402
 import prodlib as P                      # noqa: E402
 import renderrec as RR                   # noqa: E402
 
@@ -119,7 +120,11 @@ def main(argv=None, root=P.ROOT):
     if problem:
         print(f"ERROR finish - {a.piece}: {problem}")
         return 1
+    why = OUT.closed(pdir, h, root)
     pdir = Path(pdir).resolve()
+    if why:
+        print(f"ERROR finish - {why}")
+        return 1
     if a.sound_round:
         return sound_round(pdir, root)
     if a.sound_only:

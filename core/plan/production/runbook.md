@@ -11,13 +11,16 @@
 | The engine (p5.js, p5.brush, puppeteer) | `src/anim/`; its card: `components/engines/canvas-2d.md` |
 | Node.js and Google Chrome: the way to the graphics card | where the programs run; a computer that needs another way: below |
 | FFmpeg with libass (and NVENC, when the card has it) | on the shell's search path |
-| The sound library | `src/anim/audio/`: `sfxlib.py`, `palettelib.py` (what every palette is built on), `sound_template.py` (numpy, scipy) |
+| The sound library | `src/anim/audio/`: `sfxlib.py`, `palettelib.py` (what every palette is built on), `sound_template.py` |
+| Python with numpy and scipy | the house's own, in `core/.venv`: `python3 src/house.py python` makes it from `core/requirements.txt`; every program finds it by itself |
 | The finish | `src/video/`: `finish.sh` (with `loudness.py`, `measure.py`), `still.sh`; for real footage `reframe.py`, `shake.py` |
 | Python with a graphics card (real footage only) | an environment of its own with torch, torchvision, opencv, numpy and scipy; `<venv>` in §8 is its folder |
 
-If the engine's `node_modules` are missing: `cd src/anim && npm ci`.
+If the engine's `node_modules` are missing: `cd src/anim && npm ci`. If a program says that numpy or scipy is not there: `python3 src/house.py python`.
 
 **When Chrome draws without the graphics card** (`--check-machine` says so, and a render stops with these words): no picture is judged or measured from that. In software it is another picture, and many times slower. Chrome has other ways to a card: `node src/anim/gpu_probe.mjs <the path of Chrome>` says which card each of them finds, and with which flag (the one time that `node` is started by hand); `--chrome=<path>` names another Chrome. When none of them names your card, its driver is missing, or Chrome cannot reach the card from where it runs (a container, for example): that is mended first (`nvidia-smi` names an NVIDIA card whose driver is there). `--soft-gl` draws without a card, for flat scenes of a short only.
+
+**The browser starts and ends with its render.** Nobody opens Chrome for the house by hand, and nobody has to close it: every render starts one of its own, which cannot be seen, and it ends when the render ends, also when that fails, is stopped or is killed. (The render holds it by a pipe. It opens no port of the computer, so no other program can speak to it.) **At the end of a day's work one command makes sure: `python3 src/prod/render.py --left-open`.** It closes the browser of a render that is gone and takes its temporary files away; `--check-machine` does the same at the start. Ours are known by two things: they have no window, and the folder they keep their files in is called `production-house-…`. One that is at work stays, and your own Chrome is never touched.
 
 **What only one computer needs is written down once, outside the house:** in `~/.config/production-house/machine.py` (another place: the variable `HOUSE_MACHINE`). Most computers need no such file. It is an input like the others: it tells of a computer and not of films, so nothing of it stands in the core. It holds only what is needed, each thing for itself; then `--check-machine` again:
 
@@ -27,6 +30,7 @@ If the engine's `node_modules` are missing: `cd src/anim && npm ci`.
 | `PLACES = 8` | how many pages draw at the same time (14 when nothing is said). Too many fill the card's memory, and then none comes to an end: a small card takes fewer |
 | `def command(line, args, folder)` | the command that runs `node <line> <args>` in that folder, when the engine is started in another way (in a container, on another computer): `(the command as a list, the folder it is started from, or None)`; `(None, why)` when it cannot |
 | `def path(file)` | a file as the engine is to be given it there (`render.py --path=<file>` prints it) |
+| `PROGRAMS = ["…", "…"]` | the command that lists the programs there, one on each line: its number, then its command. Only for a computer that has no `ps`; `--left-open` looks through the list |
 | `def needs()` | more rows of `--check-machine`: `[(is it there, what, what was found)]` |
 
 ## 2. Render

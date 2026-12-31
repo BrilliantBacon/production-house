@@ -11,8 +11,12 @@ nothing is not "30 dB over it". So each band of the other sound is taken as at l
 whole.
 """
 import subprocess
+import sys
+from pathlib import Path
 
-import numpy as np
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))        # the libraries both modules share
+import ownpython                         # noqa: E402,F401  (first: the house's own Python, which has numpy)
+import numpy as np                       # noqa: E402
 
 SOUND_ONLY = "renders/sound-only.m4a"    # a piece's soundtrack finished alone (finish.py --sound-only): it sounds as it will in the film
 WINDOW_S, HOP_S = .05, .01

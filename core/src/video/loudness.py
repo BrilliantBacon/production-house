@@ -74,6 +74,10 @@ AAC = ["-c:a", "aac", "-b:a", "192k", "-aac_pns", "0", "-ar", "48000", "-ac", "2
 # Every reading is made on the sound as the final file gets it: stereo, 48 kHz (a mono sound is spread over both
 # channels by ffmpeg's default mix, so its loudness stays the same).
 BASE = "aformat=channel_layouts=stereo,aresample=48000"
+# The meter says a line for each whole tenth of a second and none for what lies after the last one: a loud hit there would be heard by nobody. So two
+# tenths of silence stand behind the sound while it is measured, as they do when it is played. They are always two lines more, and only the true
+# peak is read from those.
+AFTER, AFTER_LINES = "apad=pad_dur=0.2", 2
 
 
 def ffmpeg(args, what):
@@ -83,19 +87,31 @@ def ffmpeg(args, what):
     return r.stdout
 
 
+def readings(path, chain=None):
+    """What the meter says of the first sound stream of path, after the filter chain (if any): (integrated LUFS, true peak dBTP, [the
+    momentary loudness every 100 ms]), with all the decimals it gives. One reader for the program that sets a sound's loudness and for the one that
+    checks it (vcheck.py): the two can never read one file differently. The true peak is that of the whole sound, its last moment too (AFTER); the
+    loudness is what the sound itself has, without the silence behind it. Raises ValueError when there is nothing to read."""
+    af = ",".join(x for x in (BASE, chain, AFTER, "ebur128=metadata=1:peak=true,ametadata=mode=print:file=-") if x)
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-v", "error", "-i", str(path), "-map", "0:a:0", "-af", af, "-f", "null", "-"], capture_output=True, text=True)
+    got = {"I": [], "M": [], "true_peak": []}
+    for line in r.stdout.splitlines() if not r.returncode else ():
+        key, _, value = line.partition("=")
+        if key.startswith("lavfi.r128.") and key[11:] in got:
+            got[key[11:]].append(float(value))
+    loud, moments = got["I"][:-AFTER_LINES], got["M"][:-AFTER_LINES]
+    if r.returncode or not loud or not got["true_peak"]:
+        raise ValueError(f"no loudness could be measured (no sound stream?){': ' + r.stderr.strip().splitlines()[-1] if r.stderr.strip() else ''}")
+    peak = got["true_peak"][-1]
+    return loud[-1], (20 * math.log10(peak) if peak > 0 else -99.0), moments
+
+
 def measure(path, chain=None):
     """(integrated LUFS, true peak dBTP) of the first sound stream of path, after the filter chain (if any)."""
-    af = ",".join(x for x in (BASE, chain, "ebur128=metadata=1:peak=true,ametadata=mode=print:file=-") if x)
-    out = ffmpeg(["-i", path, "-map", "0:a:0", "-af", af, "-f", "null", "-"], f"measure {path}")
-    i = p = None
-    for line in out.splitlines():
-        if line.startswith("lavfi.r128.I="):
-            i = float(line.split("=", 1)[1])
-        elif line.startswith("lavfi.r128.true_peak="):
-            p = float(line.split("=", 1)[1])
-    if i is None or p is None:
-        sys.exit(f"loudness.py: no loudness reading for {path} (no sound stream?)")
-    return i, (20 * math.log10(p) if p > 0 else -99.0)
+    try:
+        return readings(path, chain)[:2]
+    except ValueError as e:
+        sys.exit(f"loudness.py: {path}: {e}")
 
 
 def gain_and_limit(gain_db, ceiling):
@@ -109,8 +125,8 @@ def gain_and_limit(gain_db, ceiling):
 
 def places(path, limit):
     """[[from s, to s, dB over the limit]] where a sound's true peak goes over limit (dBTP): in steps of 10 ms, those less than .1 s
-    apart as one."""
-    af = (f"{BASE},aresample=192000,aformat=sample_fmts=fltp,asetnsamples=n=1920:p=0,astats=metadata=1:reset=1:measure_perchannel=none:measure_overall=Peak_level,"
+    apart as one. It hears what readings() hears: a sound that is cut off loud has a peak just behind its last sample."""
+    af = (f"{BASE},{AFTER},aresample=192000,aformat=sample_fmts=fltp,asetnsamples=n=1920:p=0,astats=metadata=1:reset=1:measure_perchannel=none:measure_overall=Peak_level,"
           "ametadata=mode=print:key=lavfi.astats.Overall.Peak_level:file=-")
     out, n = [], -1
     for line in ffmpeg(["-i", path, "-map", "0:a:0", "-af", af, "-f", "null", "-"], f"look for the peaks of {path}").splitlines():
@@ -127,15 +143,16 @@ def places(path, limit):
 
 
 def turned_down(dips, more):
-    """The places that are turned down already, and those of this round: one that lies at an old one makes that one deeper."""
-    out = [list(d) for d in dips]
+    """The places that are turned down already, and those of this round: one that lies at an old one makes that one deeper.
+    Several at the same old one make it deeper once, by the most that is too much there; and old ones that a new one joins are
+    one place from then on, as deep as the deeper of them."""
+    out = [[*d, None] for d in dips]          # from s, to s, dB of the rounds before, and the most that is still too much there
     for a, b, over in more:
-        old = next((d for d in out if a < d[1] + DIP_SIDE + DIP_RAMP and b > d[0] - DIP_SIDE - DIP_RAMP), None)
-        if old:
-            old[:] = [min(a, old[0]), max(b, old[1]), old[2] + over + .1]
-        else:
-            out.append([a, b, over + .1])
-    return sorted(out)
+        at = [d for d in out if a < d[1] + DIP_SIDE + DIP_RAMP and b > d[0] - DIP_SIDE - DIP_RAMP]
+        out = [d for d in out if not any(d is x for x in at)]
+        out.append([min([a, *(d[0] for d in at)]), max([b, *(d[1] for d in at)]), max([0.0, *(d[2] for d in at)]),
+                    max([over, *(d[3] for d in at if d[3] is not None)])])
+    return sorted([a, b, was if now is None else was + now + .1] for a, b, was, now in out)
 
 
 def dipped(chain, dips):
@@ -148,12 +165,13 @@ def dipped(chain, dips):
 
 
 def plan(src, i0, p0, target, ceiling):
-    """The filter chain that brings src to target LUFS with its true peak at most ceiling. Returns (chain, report)."""
+    """The filter chain that brings src to target LUFS with its true peak at most ceiling. Returns (chain, report); "gain" is the
+    gain as the chain has it, for what is decided with it, and "gain_db" the same as it is told."""
     rep = {"limiter": False, "passes": 0}
     top = TARGET - i0 + MAX_EXTRA           # the bound of every round: more gain than this only flattens the mix
     g = min(target - i0, top)
     if p0 + g <= ceiling:
-        rep["gain_db"] = round(g, 2)
+        rep.update(gain=g, gain_db=round(g, 2))
         return f"{BASE},volume={g:.3f}dB", rep
 
     # The limiter takes some loudness away, so more gain is needed. loud(gain) = the loudness after gain + limiter;
@@ -172,8 +190,32 @@ def plan(src, i0, p0, target, ceiling):
         i1 = loud(g1)
     if g1 >= top and i1 < target - TOL:
         rep["bound"] = True                 # the limiter eats more than MAX_EXTRA dB: the target was not reached
-    rep.update(gain_db=round(g1, 2), limiter=True)
+    rep.update(gain=g1, gain_db=round(g1, 2), limiter=True)
     return f"{BASE},{gain_and_limit(g1, ceiling)}", rep
+
+
+def judged(p0, gain, p, ceiling, bound, ai, ap):
+    """What is to be said of the finished sound: (how much the limiter took off the loudest peak, or None without a limiter; the warnings; the
+    reasons to refuse it). p0, p: the true peak before and after; gain: the gain itself, or None without a limiter; ai, ap: the loudness and
+    the true peak as shipped. Every number is held against its limit as it was measured, and rounded only where it is told."""
+    def told(value, limit, decimals):                       # with the decimals that tell it from the limit it broke
+        return next(s for s in (f"{value:.{d}f}" for d in (*range(decimals, 9), 17)) if float(s) != limit)
+    warn, fail, cut = [], [], None if gain is None else p0 + gain - p
+    if cut is not None and cut > CUT_FAIL:
+        fail.append(f"the limiter would cut the loudest peak by {told(cut, CUT_FAIL, 1)} dB (more than {CUT_FAIL:g}): the mix is flattened")
+    elif cut is not None and cut > CUT_WARN:
+        warn.append(f"the limiter cuts the loudest peak by {told(cut, CUT_WARN, 1)} dB (the brand asks for about {CUT_WARN:g} or less): "
+                    "lower the loudest hits in the mix, or raise what lies under them")
+    if CEILING - ceiling > 1.5:
+        warn.append(f"the AAC rounds lowered the limiter's ceiling by {CEILING - ceiling:.1f} dB (to {ceiling:.1f} dBTP): "
+                    "part of the peak cut is the encoder's, not the mix's")
+    if bound:
+        warn.append(f"the gain search stopped at its bound ({MAX_EXTRA:g} dB over the plain gain)")
+    if abs(ai - TARGET) > BAND_LU:
+        fail.append(f"the shipped sound would be {told(ai, TARGET - BAND_LU if ai < TARGET else TARGET + BAND_LU, 2)} LUFS, outside {TARGET - BAND_LU:g} to {TARGET + BAND_LU:g}")
+    if ap > TP_FAIL:
+        fail.append(f"the shipped sound's true peak would be {told(ap, TP_FAIL, 2)} dBTP, above {TP_FAIL:g}")
+    return cut, warn, fail
 
 
 def seconds(path):
@@ -227,35 +269,22 @@ def main():
                 ffmpeg(["-y", "-i", src, "-map", "0:a:0", "-af", best[0], "-c:a", "pcm_f32le", out], "write the sound")
             chain, rep, ai, ap, ceiling, dips = best
     i, p = measure(out)
-    rep = {k: v for k, v in rep.items() if k != "passes"}
+    gain, rep = rep["gain"], {k: v for k, v in rep.items() if k not in ("passes", "gain")}
     bound = rep.pop("bound", False)
     rep = {**head, **rep, "ceiling_db": round(ceiling, 2), "rounds": len(tried),
            "out_lufs": round(i, 2), "out_tp_db": round(p, 2), "aac_lufs": round(ai, 2), "aac_tp_db": round(ap, 2)}
     if dips:             # where the encoder adds too much: [from s, to s, dB]
         rep["dips"] = [[round(a, 2), round(b, 2), round(-db, 1)] for a, b, db in dips]
-    warn, fail = [], []
-    if rep["limiter"]:   # how much the limiter took off the loudest peak
-        rep["peak_cut_db"] = cut = round(p0 + rep["gain_db"] - p, 1)
-        if cut > CUT_FAIL:
-            fail.append(f"the limiter would cut the loudest peak by {cut} dB (more than {CUT_FAIL:g}): the mix is flattened")
-        elif cut > CUT_WARN:
-            warn.append(f"the limiter cuts the loudest peak by {cut} dB (the brand asks for about {CUT_WARN:g} or less): "
-                        "lower the loudest hits in the mix, or raise what lies under them")
-    if CEILING - ceiling > 1.5:
-        warn.append(f"the AAC rounds lowered the limiter's ceiling by {CEILING - ceiling:.1f} dB (to {ceiling:.1f} dBTP): "
-                    "part of the peak cut is the encoder's, not the mix's")
-    if bound:
-        warn.append(f"the gain search stopped at its bound ({MAX_EXTRA:g} dB over the plain gain)")
-    if abs(ai - TARGET) > BAND_LU:
-        fail.append(f"the shipped sound would be {ai:.2f} LUFS, outside {TARGET - BAND_LU:g} to {TARGET + BAND_LU:g}")
-    if ap > TP_FAIL:
-        fail.append(f"the shipped sound's true peak would be {ap:.2f} dBTP, above {TP_FAIL:g}")
+    cut, warn, fail = judged(p0, gain if rep["limiter"] else None, p, ceiling, bound, ai, ap)
+    if cut is not None:  # how much the limiter took off the loudest peak
+        rep["peak_cut_db"] = round(cut, 1)
     if warn:
         rep["warn"] = warn
     if fail:
         sys.exit("loudness.py: " + "; ".join(fail) + ". Fix the mix (lower its loudest hits, or raise what lies under "
                  "them); this tool cannot. What it measured: " + json.dumps(rep))
     print(json.dumps(rep))
+
 
 if __name__ == "__main__":
     main()

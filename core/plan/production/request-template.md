@@ -12,7 +12,7 @@
   "n": <n>,
   "script_revision": "<the script's revision letter now>",
   "episodes": [<the episodes it is about>],
-  "from": "<the function that found it: VP10 storyboard | VP14 block_scene | VP16 approve_blocking | VP23 report_piece | the owner's review>",
+  "from": "<the function that found it: VP10 storyboard | VP14 block_scene | VP16 approve_blocking | VP23 report_piece | the owner's word>",
   "date": "<YYYY-MM-DD>",
   "answer": null
 }

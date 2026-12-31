@@ -11,13 +11,14 @@ It refuses (ERROR, nothing written) when:
 - the storyboard's review isn't "approved";
 - a platform isn't in the storyboard's for_platforms;
 - the platforms' "finish" blocks differ (they are not one finish group);
-- a photo with grab: panels has no approved video piece for the grabbed storyboard.
+- a photo with grab: panels has no finished video piece for the grabbed storyboard;
+- a version of the same film is being made already (a season made from a script): what is to be mended goes into that one.
 The version = the highest v of that episode and format + 1. The header follows the piece template of
 producer.md §4: uses (copied from the storyboard; the fit files of --platforms), render (canvas and fps from the
 format; duration_s from the storyboard), settings (from the brief), renderer, ai_parts, effort, owner, files.
-change_type, by default: if the storyboard has a piece already, "fix" of its newest one when that is for the same platforms
+change_type, by default: if the storyboard has a piece for the same platforms already, "fix" of the newest one that was not dropped
 (the same film once more: it is mended), else "cut" (parent = the storyboard's first piece); without one, "derived" for a
-photo with grabs (parent = the approved video piece); "cut" for a text-only storyboard (derived_as text) and "variant" for
+photo with grabs (parent = the finished video piece); "cut" for a text-only storyboard (derived_as text) and "variant" for
 another length (derived_as length), with the parent storyboard's first piece as parent; else "new". --change-type and --parent override it.
 It never records the git commit: the maker does that at the final render.
 A video made in segments (the format's storyboard rules say "segments": true, and the storyboard has segment lines):
@@ -26,8 +27,9 @@ per segment, seg-<n>.js, an empty start that is written over. The scene is all o
 (prodlib.scene_sha1), and each part registers its shots at the storyboard's own times.
 A video of a script-made season whose parent is of the same storyboard goes on from the parent's own files: its scene (the part files)
 and its sound.py are copied, with the new ID in them: nothing that is animated is animated again. Only when the film was laid out again since (layout.start_of) do the parts start from that layout.
-**A version made after the owner's OK begins as the film the owner passed** (as_passed): with its blocking pack and the pass of the look at it, its
-review with every answer, its drawn pictures and its report. So a small mend costs what it changes: the pictures that look otherwise are drawn,
+**A version of a film that is finished already begins as that film** (as_finished): with its blocking pack and the pass of the look at it, its
+review with every answer, its drawn pictures and its report. (A finished film stands in the output and is never changed, so every mend of it is a new
+version: a FIX of the owner, too.) So a small mend costs what it changes: the pictures that look otherwise are drawn,
 and the one who reviewed the film looks at the places that differ (closing.py runs the steps). Nothing of it is a new approval: a page that
 changes loses its pass, as everywhere, and the new file is accepted only when it was looked at.
 """
@@ -46,6 +48,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))        #
 import header as H                       # noqa: E402
 import layout as LY                      # noqa: E402
 import moments as MO                     # noqa: E402
+import outputlib as OUT                  # noqa: E402
 import prodlib as P                      # noqa: E402
 import records as R                      # noqa: E402
 import renderrec as RR                   # noqa: E402
@@ -93,7 +96,7 @@ def segment_files(content_id, sb_id, segs, moments=False):
     return out
 
 
-OWN_FILES = ["scene.js", "sound.py", "captions*.ass", "thumbnail*.ass"]        # what a maker writes in a piece's folder, beside the part files
+OWN_FILES = ["scene.js", "still.js", "sound.py", "captions*.ass", "thumbnail*.ass"]        # what a maker writes in a piece's folder, beside the part files
 
 
 def renamed(text, parent, new):
@@ -115,8 +118,8 @@ def go_on(parent, new, parts):
     return out
 
 
-def as_passed(parent, new, parent_h, sb_path, note=None, root=P.ROOT):
-    """The version made after the owner's OK begins as the film the owner passed. Returns (what went along, what did not and why): lists of text.
+def as_finished(parent, new, parent_h, sb_path, note=None, root=P.ROOT):
+    """The next version of a finished film begins as that film. Returns (what went along, what did not and why): lists of text.
     The pack goes along only when it is of the storyboard as it is now: what was staged otherwise since is looked at anew."""
     went, not_ = [], []
     checks, old = new / "checks", parent / "checks"
@@ -148,7 +151,7 @@ def as_passed(parent, new, parent_h, sb_path, note=None, root=P.ROOT):
         (new / "renders").mkdir(exist_ok=True)
         shutil.copyfile(parent / "renders" / "thumbnail.jpg", new / "renders" / "thumbnail.jpg")
         went.append("its thumbnail (when a mend changes that picture, it is made again)")
-    # the review, about the very film the owner saw, which is laid beside the mended one (review.py --again)
+    # the review, about the very film that went out, which is laid beside the mended one (review.py --again)
     page, final = parent / "review.md", parent / str((parent_h.get("files") or {}).get("final"))
     if page.is_file() and final.is_file() and (P.read_header(page)[0] or {}).get("file_sha1") == P.sha1_of(final):
         text(page, new / page.name)
@@ -163,7 +166,7 @@ def as_passed(parent, new, parent_h, sb_path, note=None, root=P.ROOT):
             R.carry(rec, new / page.name, root)
         went.append("its review, with every answer")
     elif parent_h.get("review"):
-        not_.append("its review: it has none of the film the owner passed (review.py, the whole recipe)")
+        not_.append("its review: it has none of the film as it is now (review.py, the whole recipe)")
     # the report: what the maker said of the film; who mends it now, and when, is still to be written
     report = parent / "report.md"
     head, problem = P.read_header(report)
@@ -173,7 +176,7 @@ def as_passed(parent, new, parent_h, sb_path, note=None, root=P.ROOT):
         if limits and limits.strip():                       # they are in the register already, by the older version's name
             body = body.replace(limits, f"\nNone new. Those met at `{parent.name}` stand in its own report, and in the register.\n\n", 1)
         head = {**head, "piece": new.name, "goes_on_from": parent.name, "effort": {"fix_loops": None, "make_minutes": None}, "made": None, "made_by": None}
-        block = (f"```json\n{P.dump_header(head)}\n```\n\n## What this version mends\nIt goes on from `{parent.name}`, which the owner has passed. {note or '<what is mended>'}\n\n"
+        block = (f"```json\n{P.dump_header(head)}\n```\n\n## What this version mends\nIt goes on from `{parent.name}`, a finished film. {note or '<what is mended>'}\n\n"
                  f"(Whoever makes the mends writes here what became of each, and in the header who made this version, and when. All that stands below is the report of `{parent.name}`.)")
         body = re.sub(r"```json\n.*?\n```", lambda m: block, body, count=1, flags=re.S)
         P.write_new(new / report.name, body)
@@ -332,7 +335,7 @@ def main(argv=None):
     content_id = f"{ep_id}-{fmt_name}-v{n}"
     own = pieces_of_storyboard(ep_dir, sb_id)
 
-    # grabs: each grabbed storyboard needs an approved video piece
+    # grabs: each grabbed storyboard needs a finished video piece
     grab_parents = []
     if photo:
         try:
@@ -343,12 +346,12 @@ def main(argv=None):
             g = GRAB_RE.match(r.get("source", ""))
             if not g:
                 continue
-            ok = [d.name for k, d, h in pieces_of_storyboard(ep_dir, g.group("sb")) if h.get("status") == "approved"]
+            ok = [d.name for k, d, h in pieces_of_storyboard(ep_dir, g.group("sb")) if h.get("status") == "approved" or OUT.is_finished(d, h)]
             if not ok:
-                P.die(rep, "grab", r.get("id"), f"{g.group('sb')} has no approved video piece yet: a photo with grabbed "
-                                                f"panels waits until its video is approved")
-            if ok[0] not in grab_parents:
-                grab_parents.append(ok[0])
+                P.die(rep, "grab", r.get("id"), f"{g.group('sb')} has no finished video piece yet: a photo with grabbed "
+                                                f"panels waits until its video is finished")
+            if ok[-1] not in grab_parents:                   # (the newest one: it is the film people see)
+                grab_parents.append(ok[-1])
 
     # ---------- change_type and parent ----------
     def ancestor_first_piece():
@@ -364,6 +367,13 @@ def main(argv=None):
             cur, _ = P.read_header(anc)
         return None
 
+    same = [q for q in own if sorted((q[2].get("settings") or {}).get("platform_cut") or []) == sorted(plats)]           # the versions of this very film
+    same = [q for q in same if q[2].get("status") != "dropped"] or same
+    work = (OUT.films_of(ep_dir).get((fmt_name, "-".join(sorted(plats)))) or {}).get("work") if process3 else None
+    if work and work[1].get("storyboard") == sb_id and not args.change_type:
+        P.die(rep, "version", sb_id, f"{work[0].name} is being made already: what is to be mended goes into that one (its piece.md, \"change_note\"), and no other version is opened. "
+                                     f"When the owner does not want that one: python3 src/prod/accept.py owner {work[0].name} DROP --note \"<the owner's words>\". When it went "
+                                     "wrong and is given up for another one: --change-type fix --parent <the content id it begins as>")
     why = None
     if args.change_type:
         ctype, parent = args.change_type, args.parent
@@ -372,8 +382,8 @@ def main(argv=None):
         if ctype == "derived" and not parent and grab_parents:
             parent = grab_parents[0]
     else:
-        if own and sorted((own[-1][2].get("settings") or {}).get("platform_cut") or []) == sorted(plats):
-            ctype, parent, why = "fix", own[-1][1].name, f"the storyboard has a piece for {', '.join(plats)} already: this one mends it"
+        if same:
+            ctype, parent, why = "fix", same[-1][1].name, f"the storyboard has a piece for {', '.join(plats)} already: this one mends it"
         elif own:
             ctype, parent, why = "cut", first_piece(own)[0], "the storyboard has a piece already"
         elif grab_parents:
@@ -408,8 +418,8 @@ def main(argv=None):
         sh, _, problem = piece_header(s)
         if problem:
             P.die(rep, "sources", s, problem)
-        if sh.get("status") != "approved":
-            rep.warn("sources", s, f'the source piece is {json.dumps(sh.get("status"))}, not approved')
+        if sh.get("status") != "approved" and not OUT.is_finished(P.id_path(s), sh):
+            rep.warn("sources", s, f'the source piece is {json.dumps(sh.get("status"))}, not finished')
     if ctype == "compilation" and not sources:
         P.die(rep, "sources", "-", "a compilation piece needs --sources <content_ids>")
     if why:
@@ -519,6 +529,11 @@ def main(argv=None):
               f"{P.SEGMENT_FILE.format(n=segs[-1]['n'])}): the film maker makes them one after the other")
     laid = LY.start_of(h, sb_id) if process3 else None
     kept, passed = [], None
+    if photo and parent_h and ctype == "fix" and parent_h.get("storyboard") == sb_id:          # the next version of a photo begins as that photo
+        kept, drawn = go_on(P.id_path(parent), d, []), P.id_path(parent) / "renders" / "stills"
+        if drawn.is_dir():
+            shutil.copytree(drawn, d / "renders" / "stills")
+        print(f"CARRIED {content_id}: this version begins as {parent}: {', '.join(kept) or 'none of its files'}" + ("; its drawn panels, before their text (renders/stills/)" if drawn.is_dir() else ""))
     if process3 and not photo and parent_h and parent_h.get("storyboard") == sb_id:
         parts = [P.SEGMENT_FILE.format(n=g["n"]) for g in segs]
         if laid:
@@ -528,9 +543,9 @@ def main(argv=None):
             empty = [n for n in parts if n not in kept]
             if kept:
                 print(f"wrote {', '.join(kept)}: {parent}'s own, with this piece's ID in them" + (f". Still an empty start, for {parent} has none: {', '.join(empty)}" if empty else ""))
-            if kept and not empty and ctype == "fix" and parent_h.get("status") == "approved":
-                passed, new_again = as_passed(P.id_path(parent), d, parent_h, sb_path, args.note)
-                print(f"CARRIED {content_id}: the owner has passed {parent}, so this version begins as that film: " + "; ".join(passed or ["nothing"]))
+            if kept and not empty and ctype == "fix" and (parent_h.get("status") == "approved" or OUT.went_out(P.id_path(parent)) or OUT.is_finished(P.id_path(parent), parent_h)):
+                passed, new_again = as_finished(P.id_path(parent), d, parent_h, sb_path, args.note)
+                print(f"CARRIED {content_id}: {parent} is finished, so this version begins as that film: " + "; ".join(passed or ["nothing"]))
                 for line in new_again:
                     print(f"INFO not carried: {line}")
     if laid:
@@ -538,7 +553,9 @@ def main(argv=None):
               "picture's files (VP14), then the pack: no maker blocks them again")
     elif passed is not None and (d / "checks" / "blocking.json").is_file():
         print(f"next: only what is to be mended is changed, each thing by the function that owns it (video-production.md §5c step 2); each mend is a row of "
-              f"review.md's last table. Then python3 src/prod/closing.py {content_id}: all the steps up to the finished film beside the one the owner passed")
+              f"review.md's last table. Then python3 src/prod/closing.py {content_id}: all the steps up to the finished film beside the one before it")
+    elif photo and kept:
+        print("next: only what is to be mended is changed; then every panel is made anew from its drawn picture and its text (src/video/still.sh; plan/production/maker-checklist.md §4)")
     elif [n for n in kept if n.endswith(".js")]:
         print(f"next: the film stands here as {parent} is: only what is to be mended is changed, each thing by the function that owns it "
               f"(video-production.md §5c step 2). Then python3 src/prod/blocking.py {content_id}, and on as for every video (§5b step 3)")

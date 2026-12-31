@@ -21,7 +21,7 @@
 >
 > **Fixed rules for every step:**
 > - **No tool posts anything,** and no link, shop, price or product is in a story or a film (`components/rules.md`, F1).
-> - The owner reviews **only the final product**: the movie script (the story), then the finished videos (watching **and listening**). No function waits for the owner, but for one: the first drawing of a new character (`video-production.md` §5a, step 7).
+> - The owner reviews **only the final product**: the movie script (the story), then the finished films (watching **and listening**), in the output, whenever they like. **No OK is asked for, and nothing waits for one,** but for one thing: the first drawing of a new character (`video-production.md` §5a, step 7).
 > - Every sub-agent runs on Opus 5.6 at max effort, or on what the owner asked for instead: then you name it at every start (it goes before what the role's file says), and it stands in `plan/state.md`.
 >
 > Numbers live in the theme and format headers; if an example here differs, the headers win.
@@ -39,7 +39,7 @@
 |---|---|
 | Episode | `{series}e{nnn}`, e.g. `<code>-s01e001`. Next = the highest episode number in `content/<series_id>/` + 1, **compared as numbers** (e1000 > e101). A dropped episode keeps its number forever. |
 | Storyboard | `{episode}-{format}-sb{n}`: the next free `n` for that episode and format. The writer takes it. |
-| Piece | `{episode}-{format}-v{n}`: the next free `n` for that episode and format. Fixes before the owner's OK stay inside one version ("owner round 2, 3, …"); a mend after it makes the next one, which begins as the film the owner passed (`video-production.md` §5b step 1). |
+| Piece | `{episode}-{format}-v{n}`: the next free `n` for that episode and format. Until a film is accepted (VP24) its fixes stay inside one version. Then it is finished and is never changed again: every mend, one that the owner asks for too, makes the next version, which begins as that film (`video-production.md` §5b step 1). |
 
 - **One-off pieces** outside any series go in the series `{brand}-s00`, whose `series.md` has `"kind": "oneoffs"`. Every other series is `"kind": "episodic"`.
 - Tools write ID patterns with `[0-9]`, never `\d` (`src/common/header.py` holds the pattern).
@@ -55,8 +55,8 @@ A **season** is one format and a planned number of episodes, written and made to
 | The story | Story writer | `plan/story/story-writer.md` §5a (a new story plan), §5b (a season) | the locked movie script, `script.md` |
 | The owner's story review (may come at any time; nothing waits for it) | Story writer | `story-writer.md` §5d | notes, or nothing |
 | Pre-production: the breakdown, the staging, the build, the storyboards | Video production | `plan/production/video-production.md` §5a | approved storyboards |
-| The videos: episode 1 first (the pilot), then the others. **A long season is made one episode at a time:** the pilot is broken down, built, storyboarded and made alone, and the owner reviews it before the other episodes start | Video production | `video-production.md` §5b; a long video: §5b-1 | each piece `ready_for_owner` |
-| The owner's video review | Video production | `video-production.md` §5c | OK / FIX / DROP per video; the season's pass or adjust |
+| The videos: episode 1 first (the pilot), then the others. **A long season is made one episode at a time:** the pilot is broken down, built, storyboarded and made alone, and the others start when it is finished, so that they learn from it | Video production | `video-production.md` §5b; a long video: §5b-1 | each film finished (`ready_for_owner`) and in the output |
+| The owner's review of the films, in the output (may come at any time; nothing waits for it) | Video production | `video-production.md` §5c | OK, FIX or DROP for a film, or nothing |
 | The lessons | each class its own | `story-writer.md` §5d, `video-production.md` §5c | lines in `plan/lessons-story.md`, `plan/lessons-production.md` |
 
 - **A test season** (the order's `"purpose": {"run": "test"}`) goes through the same steps; the facts page of its output says that it was asked for as a test. Its ID: a test of the programs that is thrown away takes `s90`–`s97`; a test that somebody asks for, or that the owner may keep, takes the next number. Its lessons change the rules like any other notes. **`s98` and `s99` are never given out:** the programs' tests use them for their made-up seasons, so a real season's folder never lands inside a test.
@@ -115,7 +115,7 @@ A **season** is one format and a planned number of episodes, written and made to
 6. **The director:** one look at everything: the new views in their shots, every new thing, the film, the notes for the motion.
 7. **The film maker:** the notes, the motion, the sound, the finished file.
 8. **The film reviewer:** the finished film.
-9. **The film maker:** one round of small mends. *The producer:* the last look. *The owner* watches it.
+9. **The film maker:** one round of small mends. *The producer:* the last look and the acceptance, which puts the film into the output; then the owner is told that it is there.
 
 **One short film alone, or two or three** (a try, a single idea; the kit has what they need, but for small things) need the same looks and fewer hands (the order says so: §1b). **The producer makes them:** the pages of the story, the staging, the storyboard, the small things of the kit, the film. **Three agents look,** each started once and resumed for its own mends, each cold at what it looks at first:
 
@@ -234,7 +234,7 @@ Run `python3 src/prod/newepisode.py <series_id> --seed "<seed>" [--formats short
 - `title`, `logline`, `punchline`: `null` in the brief. The **writer** fills them in (the only header fields it may change).
 - `sources`: the **content IDs** of the pieces a compilation uses (`kind: compilation`), e.g. the approved short cuts. `promo_product`: only for `promo`.
 - `target_s`: `{}`, or a planned length per format (e.g. `{"short": 15}`) when length is the test. It must sit inside the fits.
-- `status`: `planned` → `in_progress` (when the writer starts) → `done` (every planned piece approved or dropped) or `dropped`. The episode status lives **only** here.
+- `status`: `planned` → `in_progress` (when the writer starts) → `done` (every planned piece finished or dropped) or `dropped`. The episode status lives **only** here.
 - The brief may be corrected until the first storyboard is approved. Say what changed under "Notes".
 
 ## 3. Run the functions
@@ -247,7 +247,7 @@ After every call, add its line to the run log of the series (`plan/run-log.md`):
 
 **The tokens are counted by program:** `python3 src/tokens.py --crew <season_id>` for the whole crew, `--agent <id> --calls` for each call of one agent, in the words of the run log. **Copy a number from there, never type one before it is counted:** a guess stays in the log as a fact. It sums every step of an agent: *new* (read for the first time), *again* (what it holds already, carried through each of its steps: nearly all of it), *written*. The number the harness shows when a run ends is only what the agent holds then, and far too small.
 
-**When the Story writer locks a new revision of a script that is already in production,** follow `python3 src/pipeline.py <season_id>`: it names each step in order (`seasonsetup.py --revision`, `breakdown.py --force`, the staging sheet, then only the storyboards of the changed episodes, and the videos already made from them: each is blocked against the new storyboard again; `video-production.md` §5d). **Nobody edits a locked script:** every tool stops on one that was changed by hand. `python3 src/story/lockscript.py <season_id>` writes it again only when the result is exactly the file that was locked; when it refuses, bring the file back with `git checkout -- <the script>`. **Nobody types an approval or a status:** every page of the Story writer and every page of a script-made season is approved by a record, and a typed field switches no check off. **When you change a season brief after its plan was approved,** approve the plan again against it (`approve.py <season_id> --by producer --note "<what changed>"`): the script check refuses until then.
+**When the Story writer locks a new revision of a script that is already in production,** follow `python3 src/pipeline.py <season_id>`: it names each step in order (`seasonsetup.py --revision`, `breakdown.py --force`, the staging sheet, then only the storyboards of the changed episodes, and the videos that are being made from them: each is blocked against the new storyboard again. A finished one is asked for nothing; `video-production.md` §5d). **Nobody edits a locked script:** every tool stops on one that was changed by hand. `python3 src/story/lockscript.py <season_id>` writes it again only when the result is exactly the file that was locked; when it refuses, bring the file back with `git checkout -- <the script>`. **Nobody types an approval or a status:** every page of the Story writer and every page of a script-made season is approved by a record, and a typed field switches no check off. **When you change a season brief after its plan was approved,** approve the plan again against it (`approve.py <season_id> --by producer --note "<what changed>"`): the script check refuses until then.
 
 **When a tool limits a Video production agent** (`video-production.md`, rule 7): the programs serve the work. The agent goes on in the craft way and writes the limit in its report's "Tool limits" table. You then (1) log it: `python3 src/prod/toollimit.py from-report <content_id>` (a build lot: `<season_id> <lot>`; the director's or your own: `toollimit.py add …`); (2) for a check that the limit makes fail, look at the real frame or file yourself, and sign it off only when the work is right: `python3 src/prod/waive.py <content_id | storyboard_id> claims|cues|video|legs|storyboard --limit TL-n --by producer --why "<what you looked at>"`; (3) at the season's end go through the open rows (`toollimit.py list --state open`) and fix the tool or keep the limit (VP27). Put the line "if a program or a rule stands in the way of work that is right, go on in the craft way and write it under 'Tool limits'" at the end of every brief but the film reviewer's. Never signed off: the story, the fixed rules, the licences, the loudness, a missing report, the hero's old frames.
 
@@ -258,10 +258,10 @@ After every call, add its line to the run log of the series (`plan/run-log.md`):
 - **`change_type`:**
   - the first piece of a storyboard is `new`;
   - another piece of the same storyboard for other platforms (a finish-only cut) is `cut`, with the first piece as `parent`;
-  - another piece for the same platforms is a `fix` of the newest one, and goes on from its files (`video-production.md` §5b step 1);
-  - `variant`: a version made to test one thing (another voice, music or length), beside its `parent`; `derived`: made out of another piece's film (a photo from a frame, a short cut out of a long film); `compilation`: put together from approved pieces, its `sources`.
-- **A photo with grabbed panels** is created only after its video piece is approved: `change_type: derived`, `parent` = that video piece.
-- Run `python3 src/prod/newpiece.py <storyboard_id> --platforms <codes>`, e.g. `python3 src/prod/newpiece.py <code>-s01e001-short-sb1 --platforms tt`. A fix after approval: add `--note "<what is mended>"`. A compilation (a long video from approved pieces): add `--change-type compilation --sources <content_id>,<content_id>,…`. It makes the folder `content/<series_id>/<episode_id>/<content_id>/` and fills `piece.md` as the table below says; check it. By hand, only if the tool can't be used: write `piece.md` from the template below.
+  - another piece for the same platforms is a `fix` of the newest one that was not dropped, and goes on from its files (`video-production.md` §5b step 1). `--parent <content_id>` names the one it begins as: the command that a program prints always says it, for the film that was sent back need not be the newest;
+  - `variant`: a version made to test one thing (another voice, music or length), beside its `parent`; `derived`: made out of another piece's film (a photo from a frame, a short cut out of a long film); `compilation`: put together from finished pieces, its `sources`.
+- **A photo with grabbed panels** is created only after its video piece is finished: `change_type: derived`, `parent` = that video piece.
+- Run `python3 src/prod/newpiece.py <storyboard_id> --platforms <codes>`, e.g. `python3 src/prod/newpiece.py <code>-s01e001-short-sb1 --platforms tt`. A mend of a finished film: add `--note "<what is mended>"`. A compilation (a long video from finished pieces): add `--change-type compilation --sources <content_id>,<content_id>,…`. It makes the folder `content/<series_id>/<episode_id>/<content_id>/` and fills `piece.md` as the table below says; check it. By hand, only if the tool can't be used: write `piece.md` from the template below.
 
 **How to fill the header:**
 | Field | Value |
@@ -332,10 +332,11 @@ Then call the **film maker** (`video-production.md` §5b), one film after the ot
 
 ## 5. The owner's review
 - **The story:** the owner reads the movie script (`components/stories/<story_id>/<season_id>/script.md`) whenever they like. Notes: `story-writer.md` §5d.
-- **The videos:** send the video list (`python3 src/prod/storypack.py <season_id> --videos`). Ask for one reply per video: **OK / FIX: … / DROP**, and one for the season: **pass / adjust**. Any language is fine. Please type it: Claude can't hear voice messages.
-- **Copy the owner's words word for word.** For a video: `python3 src/prod/accept.py owner <content_id> OK|FIX|DROP --note "<the words>" [--reason sound,timing,visual,text,story,voice,music,length,other]`. For the season: into `plan/log.md`. A word about how the house works, for every project: also into the house's own book (`plan/house/` of the project that has it, `plan/conventions.md`), as a new section with its date.
-- **No silent approval:** a piece is approved only after the owner's OK. **Nobody says OK for the owner:** without words of theirs that mean this film there is no record.
-- **An OK that was given before the film was made** ("say OK when it is done"), or that somebody passes on, is recorded as what it is: the same command with `--unseen "<who said it, when, and why this film was not watched>"`. The film goes into the output, and its facts page says that nobody watched it; when the owner has, the same command without `--unseen` completes it.
+- **The films:** each one is in `output/<season_id>/` as soon as it is finished (§8). **Never ask for an OK, and never wait for one.** Tell the owner that the film is there, and what to listen for (`review-recipe.md` §5); for a whole season the video list says it (`python3 src/prod/storypack.py <season_id> --videos`). Then go on with the next step.
+- **Their word may come at any time,** about any film, in any language (typed: Claude can't hear voice messages). **Copy it word for word.** For a film: `python3 src/prod/accept.py owner <content_id> OK|FIX|DROP --note "<the words>" [--reason sound,timing,visual,text,story,voice,music,length,other]`. For the season: into `plan/log.md`. A word about how the house works, for every project: also into the house's own book (`plan/house/` of the project that has it, `plan/conventions.md`), as a new section with its date.
+- **What it does:** an OK stands beside the film on the facts page. A FIX takes the film out of the output at once, and its next version comes in when it is finished (`video-production.md` §5c). A DROP takes it out for good. (They like an older version better: DROP for the newer one, OK for the older one, and the older one is back. With "but mend this": DROP for the newer one, FIX for the older one.)
+- **Which film do they mean? The one that stands in the output.** Its file carries only the name of the episode; the facts page says which version it is. A FIX of an older one is refused while a newer one stands there. **A newer version is being made already?** The word is still about the film they watched; the program writes it into the newer version's `piece.md` too, and that one mends it. A DROP of a version that is still being made takes nothing out: the finished one stays.
+- **Nobody says OK for the owner.** A film without a word of theirs has none, and its facts page says so: that is no fault, and nothing has to be done about it. Words that were said before anybody could watch the film ("fine, just make it") are none about this film either.
 
 ## 6. Route the owner's notes
 | Note type | Example | Goes to | Effect |
@@ -347,28 +348,29 @@ Then call the **film maker** (`video-production.md` §5b), one film after the ot
 | A test request | "Try a 10-second version." | the next season brief | a later test |
 
 - **Tell the owner** in the next message: "Your note 'X' is now a rule for all episodes."
-- **After a rule change:** check the films that are passed and not yet taken from the output. If one breaks the new rule, ask the owner: a new version, or as it is.
+- **After a rule change:** look at the films that stand in the output. One breaks the new rule: a small mend is made at once, as its next version; what costs more is put to the owner, with its cost: a new version, or as it is.
 
-## 7. Freeze a piece: OK or DROP
-- **`accept.py owner`** sets the status (`approved` / `dropped`; a FIX: `in_progress`), the owner's verdict, date and round, and writes the words under "Owner notes". **After an OK, `piece.md` is never changed again** (but for the look that completes an OK given unseen, §5)**:** a later change is a new piece.
+## 7. A film is finished
+- **`accept.py piece`** (VP24) fills `piece.md` from the reports, sets the status (`ready_for_owner`: finished), and writes the output (§8). A version that answers words of the owner says what became of each: `--mended "<what is seen now, at which second>"` (the program asks for it, and names the words; of a sound you say what was measured, and tell the owner to listen for it). A photo: `--looked "<what is seen, panel by panel>"`, for no program measures one; its record names every panel. **From then on the film is never changed:** it stood in the output, and somebody may have taken it. A later change is a new piece; `blocking.py`, `finish.py` and `closing.py` refuse to work in its folder. (You find a grave fault yourself, afterwards: `accept.py piece <content_id> --by producer --verdict revise --note "<what>"` takes the film out of the output until its next version is finished.)
+- **`accept.py owner`** (VP26) sets the status (`approved` / `dropped`; a FIX: `in_progress`), the owner's verdict, date and round, and writes the words under "Owner notes".
 - **The episode index:** `python3 src/prod/index.py <season_id>` rebuilds `episodes.md` from the headers.
-- **The output** (§8) is written by that same command.
+- **The output** (§8) is written by those same two commands.
 - **Commit** (§10).
 
 ## 8. The output
-The owner's OK writes `output/<season_id>/` by itself (`accept.py owner`; the rules: `src/common/outputlib.py`):
+The acceptance of a finished film writes `output/<season_id>/` by itself (`accept.py piece`), and every word of the owner brings it up to date (`accept.py owner`). The rules: `src/common/outputlib.py`.
 
 | File | What it is |
 |---|---|
 | `script.md` | the movie script, as it was locked |
-| `<episode_id>.mp4` | one film for each episode: the newest version with the owner's OK |
+| `<episode_id>.mp4` | one film for each episode: its newest finished version. (An episode with two films, for different platforms or in two formats, has one of each: `<episode_id>-<format>-<platforms>.mp4`, the platforms in the order of the alphabet, e.g. `…-short-fb-ig.mp4`. A photo has a file for each panel: `<episode_id>-p01.jpg` …) |
 | `<episode_id>-cover.jpg` | its cover: the film's thumbnail, or its first picture |
-| `facts.md` | what a user has to know: title, logline, length, where the story ends (a film with an end screen), picture size, language, captions, voice, music, platforms, the audience, what kind of film it is (the storyboard's tags, the number of shots), whether it was asked for as a test, what made it, the owner's OK and words, the version of the core; for a person, and as a JSON block for a program |
+| `facts.md` | what a user has to know: title, logline, length, where the story ends (a film with an end screen), picture size, language, captions, voice, music, platforms, the audience, what kind of film it is (the storyboard's tags, the number of shots), whether it was asked for as a test, what made it, which version it is and what that one mends, the owner's OK and words when there are any, the version of the core; for a person, and as a JSON block for a program |
 
-- **Only what the owner passed is in it.** A film that loses its OK goes out again. A film is copied only when it is the very file the owner saw.
-- **Nobody copies, renames or edits a file there by hand.** The season's view has the output as its last row, and names the command when something is missing or old: `python3 src/output.py <season_id>` (`--check`: every file against its source).
+- **Only finished films are in it,** and every finished film is: nobody is asked first. A newer version takes the older one's place as soon as it is finished. A film that is sent back or dropped goes out; an older version of it comes back only when the owner has said OK to that one. A film is copied only when it is the very file that was accepted.
+- **Nobody copies, renames or edits a file there by hand.** The season's view has the output as its last row, and names the command when something is missing or old: `python3 src/output.py <season_id>` (`--check`: every file against its source). What is wrong with one film (its work file is another one now, somebody changed the copy by hand) is an ERROR of its own and holds up no other film; what was sent back goes out before anything else is looked at.
 - **Whoever takes the films reads `output/` and nothing else of this project.** What they have to know stands on the facts page. A question the page leaves open is a fault of the core (`plan/core-bugs.md`).
-- **The work files stay where they are.** A better version of a film is a new piece (`video-production.md` §5b step 1), and its OK replaces the file in the output.
+- **The work files stay where they are,** every older version too (`content/<season_id>/<episode_id>/<content_id>/`): when the owner wants to see one again, give them its path.
 
 ## 9. What is not done here
 Accounts, the words that go with a post (captions, titles, hashtags), posting, the numbers after it, tests of one version against another on a platform, links and products: all of it is the work of whoever asked for the films, outside the house. No program of the house posts, signs in or reads a platform's numbers.
@@ -377,8 +379,8 @@ What they learn comes back as an input: on the next season's page (what the view
 
 ## 10. Git
 - **Commit at the end of each work step**, or when the owner asks:
-  - after each stage of a season (§1a's table), and after each video is accepted;
-  - at each OK or DROP (the piece's source files, `piece.md`, the series files, the output's script and facts page);
+  - after each stage of a season (§1a's table);
+  - **before a film is accepted** (what it is made from: the record then names the commit that holds it), and after it, as after every word of the owner (`piece.md`, the records, the series files, the output's script and facts page);
   - after a change of one of the series' own components (with its changelog line).
 - Add only the files of that step (`git add <paths>`).
 - Renders, films and check images are not tracked: `.gitignore` covers them.
@@ -395,13 +397,13 @@ What they learn comes back as an input: on the next season's page (what the view
    - **minor** if it only adds or rewords.
 3. Add a changelog line: what changed, why, and the source (the owner's note with the piece ID, a finding from the user's numbers, or a fix).
 4. Tell the owner in the next hand-off: "Your note 'X' is now a rule for all episodes."
-5. Check the pieces that are not passed yet against the new rule (§6).
+5. Check the films that are being made against the new rule, and look at those that stand in the output (§6).
 6. **A finding from the numbers** becomes a rule only when it holds for more than one film: one good or bad film is a chance. The project that has the numbers says how many it looked at.
 
 ## 12. Less common jobs
 *None of these jobs is written as functions of the two classes yet; each is redesigned when it is first needed.*
 
-| Job | Writer | Reviewer | Maker | Owner |
+| Job | Writer | Reviewer | Maker | What the owner is told to look at |
 |---|---|---|---|---|
 | **Finish-only cut** (same picture; other music, cover, end card) | skip | skip | finish only, from the parent's `master.mp4` | quick look + listen |
 | **Finish-only cut with different text** | a text-only version (`derived_as: text`: only the text rows change) | sections C, D, L only | captions + finish only, from the parent's `master.mp4` | look |
@@ -412,4 +414,4 @@ What they learn comes back as an input: on the next season's page (what the view
 | **Photo from an episode** | a photo storyboard (often grabs) | the photo checklist | still export | look |
 | **Long compilation** (`components/formats/long.md` §6) | a compilation storyboard: order, chapter cards, re-timed texts (the template has no example of one: write it with the first) | full, with the `long` format | assemble from the textless masters | watch + listen |
 | **Remake** (same idea, new hook or punchline) | a new episode with `parent_episode`; its storyboard `derived_as: remake` | full | full | watch + listen |
-| **Brand swap** (owner decides) | a new series bible; a pilot episode | full | a new rig + pilot | the owner judges the pilot; the new model sheet is shown for information only |
+| **Brand swap** (owner decides) | a new series bible; a pilot episode | full | a new rig + pilot | his first large stills (their yes: `video-production.md` §5a, step 7), then the pilot in the output |

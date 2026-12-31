@@ -3,6 +3,7 @@
  "what": "The core of the production house: the programs, the engine, the rule pages, the agent roles and the shared library, once, for every project (core/CLAUDE.md). \"files\": what makes a version. \"never\": what in them is no part of it. \"beside\": what lies in the core and is in no version. \"links\": what every project has a link to; \"called\": the ones that have another name here. \"start\": the pages a new project begins with. \"top\": the start page, copied to the top of the house by src/house.py release.",
  "files": [
   "core.json",
+  "requirements.txt",
   "src/house.py",
   "src/order.py",
   "src/output.py",
@@ -38,6 +39,8 @@
  "never": [
   "tests/",
   "node_modules/",
+  ".venv/",
+  ".venv-before/",
   "out/",
   "src/common/testkit.py",
   "src/common/testproject.py"

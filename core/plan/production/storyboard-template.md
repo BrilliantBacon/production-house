@@ -53,7 +53,7 @@
 
 ## 4. Shots
 - **Shots section:** `- <letter> <start>–<end> [in: <transition>] <framing> (face <third>); event: …; reaction: …; camera: …`. Say which text zones the shot leaves free.
-- **Shot rows** in the timing sheet start their `what` with `<framing> (face <third>):`, for example `medium (face middle): …`.
+- **Shot rows** in the timing sheet start their `what` with `<framing> (face <third>):`, for example `medium (face middle): …`. **A framing in which the main character is not seen says `(face none)`:** nothing of it is measured, so the page waits for no lot because of it.
   - The framings, and where the face sits in each one, are in the brand's `capabilities.md` (Framings): the 9:16 table (`framings`) for short videos and photo renders, the 16:9 table (`framings_16x9`) for long videos. The names are the same.
   - The first shot uses a framing with the whole body in frame (the frame-0 rule).
   - In a framing where the top zone covers the face band (the kit's manual says in which), text goes in the bottom zone only.
@@ -201,7 +201,7 @@ A photo storyboard uses the same file and chain, with these changes.
 - `id`: `P1`, `P2`, … in reading order.
 - `source`:
   - `still`: a pose made for the photo (better composition and room for text);
-  - `grab:<storyboard_id>@<seconds>`: a frame from the textless master of the approved piece made from that storyboard (the cheapest). The frame at that time must show the pose you need: check its timing sheet.
+  - `grab:<storyboard_id>@<seconds>`: a frame from the textless master of the finished piece made from that storyboard (the cheapest). The frame at that time must show the pose you need: check its timing sheet.
 - `framing`: as for shots, `<framing> (face <third>)`. For a grab, the framing at that time.
 - `pose and acting`: what the characters do. Plan the empty space for the text here: text zones can't be left to chance.
 - `style`, `text`, `zone`: one text per panel at most; the photo format's zones; the same word rules as video. `-` for no text.
@@ -213,7 +213,7 @@ A photo storyboard uses the same file and chain, with these changes.
   the crop offset y. Plan each panel so that some y keeps its text zone clear of the face band and keeps the whole head band
   in the photo. `sbcheck` prints that range of y; the maker picks y inside it.
 - Panels: inside the photo format's `panels` and the fit's `panels`.
-- A photo with grabbed panels is made only after its video piece is approved.
+- A photo with grabbed panels is made only after its video piece is finished.
 
 **The form:**
 

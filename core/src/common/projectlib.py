@@ -25,6 +25,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import ownpython                         # noqa: F401  (first of all: the house's own Python)
+
 CORE = Path(__file__).resolve().parents[2]              # where the programs really are, whatever link one came through
 CORE_FILE, SERIES_FILE, VERSION_FILE = "core.json", "series.json", "version.json"
 PROJECTS = "projects"                                   # beside the core: one folder for each project

@@ -30,8 +30,11 @@ import sys
 import wave
 import zlib
 
-import numpy as np
-from scipy.signal import butter, sosfilt
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "common"))
+import ownpython  # noqa: E402,F401  (first: the house's own Python, which has these two. A film's sound script is started by hand, too)
+sys.path.pop(0)
+import numpy as np  # noqa: E402
+from scipy.signal import butter, sosfilt  # noqa: E402
 
 SR = 48000
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))   # the repo
@@ -196,12 +199,19 @@ class Mix:
         self.voice = voice   # the brand's synthesized voice (brand_voice()), for utter()
 
     # ---------- placement ----------
+    def heard(self, sig, at):
+        """(sample, signal): where a signal that begins at `at` seconds lies in the film, and as much of it as the film has: it begins at the
+        sample nearest to its second, and what would sound before second 0 or after the end is cut off."""
+        i = int(round(at * SR))
+        sig, i = (sig[-i:], 0) if i < 0 else (sig, i)
+        return i, sig[: max(0, self.n - i)]
+
     def place(self, sig, at, gain=1.0, pan=0.0):
         """Add a mono signal at `at` seconds; pan −1 left … +1 right (constant power)."""
-        i = int(at * SR)
-        if i >= self.n:
+        i, sig = self.heard(sig, at)
+        if not len(sig):
             return
-        sig = sig[: self.n - i] * gain
+        sig = sig * gain
         th = (pan + 1) * np.pi / 4
         self.L[i : i + len(sig)] += sig * np.cos(th)
         self.R[i : i + len(sig)] += sig * np.sin(th)
@@ -333,7 +343,7 @@ class Mix:
             w.setnchannels(2)
             w.setsampwidth(2)
             w.setframerate(SR)
-            w.writeframes((mix * 32767).astype("<i2").tobytes())
+            w.writeframes(np.rint(mix * 32767).astype("<i2").tobytes())       # (the nearest step; cut, every number would lean towards silence)
         print("wrote", path)
         note_soundtrack(path)
 

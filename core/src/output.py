@@ -2,15 +2,17 @@
 """output.py: the output of a season: output/<season_id>/, what any other project takes from this house (the main program's last job;
 plan/production/producer.md §8; the rules: src/common/outputlib.py).
 
-usage: python3 src/output.py <season_id>            write the folder as the owner's word stands now
+usage: python3 src/output.py <season_id>            write the folder as the films stand now
        python3 src/output.py <season_id> --check    write nothing: every file there against its source, by its hash
 
-In the folder: script.md (the movie script as it was locked), <episode_id>.mp4 (the newest version with the owner's OK),
-<episode_id>-cover.jpg, and facts.md (title, length, language, what made it, the owner's OK: for a person and for a program).
+In the folder: script.md (the movie script as it was locked), <episode_id>.mp4 (the newest finished version),
+<episode_id>-cover.jpg, and facts.md (title, length, language, what made it, the owner's word: for a person and for a program).
 
-Who runs it: nobody has to. The owner's OK writes it (python3 src/prod/accept.py owner <content_id> OK); this command is for what the season's
-view names (python3 src/pipeline.py <season_id>, the row "the output"), and for a look at it. Only what the owner passed goes in.
-Output: 'WROTE|KEPT|OUT|NOTE …' lines or 'ERROR output …'; the last line is JSON {"errors": n, "films": n, "folder": …}; exit 1 on an error.
+Who runs it: nobody has to. The acceptance of a finished film writes it (python3 src/prod/accept.py piece <content_id> --by producer), and so does
+every word of the owner (accept.py owner); this command is for what the season's view names (python3 src/pipeline.py <season_id>, the row
+"the output"), and for a look at it. Only finished films go in; nothing waits for the owner. What is wrong with one film holds up no other one.
+Output: 'WROTE|KEPT|OUT|NOTE …' lines, and an 'ERROR output …' line for each thing that is not as it should be; the last line is JSON
+{"errors": n, "films": n, "folder": …}; exit 1 on an error.
 """
 import sys
 
@@ -43,9 +45,9 @@ def main(argv=None, root=P.ROOT):
         for b in bad:
             print(f"ERROR output {a.season_id} - {b}")
         films = (OUT.read(a.season_id, root) or {}).get("films") or []
-        n, blind = len(films), sum(bool((f.get("ok") or {}).get("unseen")) for f in films)
+        n, still = len(films), sum(not f.get("ok") for f in films)
         if not bad:
-            print(f"OK output {where} {P.plural(n, 'film')}, each the file the owner {'saw' if not blind else f'said OK to; {blind} not watched by the owner yet'}" if n else f"OK output {a.season_id}: no film has the owner's OK yet")
+            print(f"OK output {where} {P.plural(n, 'film')}, each the file that was accepted" + (f"; {OUT.no_word_yet(still)}" if still else "") if n else f"OK output {a.season_id}: no film is finished yet")
         print(json.dumps({"errors": len(bad), "films": n, "folder": where}))
         return 1 if bad else 0
     try:
@@ -59,10 +61,12 @@ def main(argv=None, root=P.ROOT):
             print(f"{word} {where}{name}")
     for told in got["told"]:
         print(f"NOTE {told}")
+    for b in got["bad"]:
+        print(f"ERROR output {a.season_id} - {b}")
     if not got["films"]:
-        print(f"no film of {a.season_id} has the owner's OK" + ("" if OUT.page_of(a.season_id, root).is_file() else ": there is no output yet"))
-    print(json.dumps({"errors": 0, "films": got["films"], "folder": where}))
-    return 0
+        print(f"no film of {a.season_id} is finished" + ("" if OUT.page_of(a.season_id, root).is_file() else ": there is no output yet"))
+    print(json.dumps({"errors": len(got["bad"]), "films": got["films"], "folder": where}))
+    return 1 if got["bad"] else 0
 
 
 if __name__ == "__main__":

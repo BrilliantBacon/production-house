@@ -29,6 +29,11 @@ sets the number from the measured frame (hold()): the finished scene is then hel
 is not edited.
 """
 import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))        # the libraries both modules share
+import prodlib as P                      # noqa: E402
 
 COLS = ["id", "at", "who", "must"]
 PAIR = ("apart", "touch", "left of", "right of", "above", "below")
@@ -147,14 +152,20 @@ def judge(claim, frame, zones=None):
                 return True, f"{w} is not on the frame"
             return False, f"{w} is not on the frame (or its drawing is not tagged as the actor \"{w}\")"
     a = data[0]
+
+    def share(got, ok):                                       # (where it fails: with the decimals that tell it from the limit)
+        return f"{got:.2f}" if ok else P.shown(got, v, 2)
     if kind == "seen":
-        return a["seen_safe"] >= v, f"{who[0]}: {a['seen_safe']:.2f} of it is seen inside the safe box (needs at least {v:g})"
+        ok = a["seen_safe"] >= v
+        return ok, f"{who[0]}: {share(a['seen_safe'], ok)} of it is seen inside the safe box (needs at least {v:g})"
     if kind == "whole":
         if a.get("edge") and not claim.get("edge_ok"):
             return False, f"{who[0]} touches the frame's edge: part of it is outside"
-        return a["seen_safe"] >= v, f"{who[0]}: {a['seen_safe']:.2f} of it is seen inside the safe box (needs at least {v:g})"
+        ok = a["seen_safe"] >= v
+        return ok, f"{who[0]}: {share(a['seen_safe'], ok)} of it is seen inside the safe box (needs at least {v:g})"
     if kind == "hidden":
-        return a["seen"] <= v, f"{who[0]}: {a['seen']:.2f} of it is seen (at most {v:g})"
+        ok = a["seen"] <= v
+        return ok, f"{who[0]}: {share(a['seen'], ok)} of it is seen (at most {v:g})"
     if kind.startswith("clear of"):
         zone = (zones or {}).get(kind.split()[-1])
         if not zone:

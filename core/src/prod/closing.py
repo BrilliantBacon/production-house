@@ -41,6 +41,7 @@ from pathlib import Path                 # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))        # the libraries both modules share
+import outputlib as OUT                  # noqa: E402
 import prodlib as P                      # noqa: E402
 import renderrec as RR                   # noqa: E402
 
@@ -91,6 +92,10 @@ def main(argv=None, root=P.ROOT, run=run):
     pdir = P.id_path(a.piece, root)
     if pdir is None or not (pdir / "piece.md").is_file():
         print(f"ERROR closing - no video {a.piece}")
+        return 1
+    why = OUT.closed(pdir, P.read_header(pdir / "piece.md")[0] or {}, root)
+    if why:
+        print(f"ERROR closing - {why}")
         return 1
     todo = commands(pdir, a.words or a.start == "words", a.sound, a.workers)
     if a.start:

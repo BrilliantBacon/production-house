@@ -19,7 +19,7 @@ const shownAt = t => Math.ceil(t * PROJECT.fps - 1e-6) / PROJECT.fps;
 const easeOut = x => 1 - Math.pow(1 - clamp(x), 3);
 const backOut = x => { x = clamp(x); const s = 1.9; return 1 + (s + 1) * Math.pow(x - 1, 3) + s * Math.pow(x - 1, 2); };
 const hash = i => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
-const bpOf = t => (t - OFF) / BEAT;
+const bpOf = t => { const x = (t - OFF) / BEAT, n = Math.round(x * 2) / 2; return Math.abs(x - n) < 1e-9 ? n : x; };   // (a beat that falls on a picture is that beat, not a hair before it)
 // Seeded by the boil frame, so linework "boils" at BOIL fps like hand-drawn animation.
 const jit = a => (random() * 2 - 1) * a;
 // Each boil drawing holds for several frames, so whatever isn't moving must draw the same until the next one. But a moving

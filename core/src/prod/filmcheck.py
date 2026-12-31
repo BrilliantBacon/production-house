@@ -57,6 +57,7 @@ sys.dont_write_bytecode = True
 import argparse                          # noqa: E402
 import base64                            # noqa: E402
 import json                              # noqa: E402
+import multiprocessing                   # noqa: E402
 import os                                # noqa: E402
 import subprocess                        # noqa: E402
 import tempfile                          # noqa: E402
@@ -95,6 +96,7 @@ APART = .008                             # of the frame's width (15 px of 1920):
 IN_BOTH = .002                           # of the frame: somebody this large in both pictures of a cut makes it one to look at
 ALIKE = 24                               # of 255, the channel that is farthest apart: the same colour in a slightly other light
 A_THING = 100                            # px of the frame at full strength: a smaller thing on one side of a cut is not named
+WRITTEN = .0005                          # s: events.json keeps three decimals, so a contact may stand this far after the picture it falls on (render.mjs --touch)
 
 
 class CannotLook(Exception):
@@ -268,7 +270,8 @@ def search(film, first, cuts, workers=14):
     for lo, end in zip(edges, edges[1:]):
         ns = list(range(lo + 1, end))
         jobs += [(ns[i:i + 24], lo, end - 1) for i in range(0, len(ns), 24)]
-    with ProcessPoolExecutor(workers) as ex:
+    # by a fork, so that they see FILM as it is here: since Python 3.14 a worker begins with nothing, unless this is asked for
+    with ProcessPoolExecutor(workers, multiprocessing.get_context("fork")) as ex:
         hits = [h for got in ex.map(_search, jobs) for h in got]
     by = {}
     for h in hits:
@@ -316,7 +319,7 @@ def ask_scene(target, a, b, hero, places, workers, contacts=()):
     """The scene's shapes from a to b seconds (render.mjs --pops): {"cuts", "pops", "moves", "cams", "live", …}; of the contacts (seconds)
     who is where in the first picture that shows each ("touch")."""
     code, lines = RL.run_render([*target, f"--pops={a:.4f}:{b:.4f}", f"--workers={workers}", *([f"--hero={hero}"] if hero else []),
-                                 *([f"--places={','.join(places)}"] if places else []), *([f"--touch={','.join(f'{t:g}' for t in contacts)}"] if contacts else [])])
+                                 *([f"--places={','.join(places)}"] if places else []), *([f"--touch={','.join(f'{t:.3f}' for t in contacts)}"] if contacts else [])])
     got = next((x[5:] for x in lines if x.startswith("POPS ")), None)
     if code or got is None:
         raise CannotLook("the scene does not give its shapes: " + RL.why(lines)[0])
@@ -397,7 +400,7 @@ def blows(events, fast, cams, cuts, fps, w=1920, his=frozenset(), others=frozens
         first = who.split(".")[0]
         return not acts(who, e, his) and (who == first or first not in his | others) and near(e, box, w, px)
     for e in events or []:
-        n = first_picture(e["t"], fps)
+        n = first_picture(e["t"], fps, WRITTEN)
         if e.get("foot") or e.get("to") or n / fps - e["t"] < .05 / fps or pan.get(n, 0) > PANS or {n - 1, n, n + 1} & set(cuts):
             continue
         off = {who: q for who, q in by.get(n, {}).items() if not any(who in by.get(k, {}) for k in (n - 1, n - 2)) and struck(who, *q, e)}
@@ -418,7 +421,7 @@ def misses(events, fast, touch, cams, cuts, fps, w=1920, his=frozenset()):
         by.setdefault(n, {})[who] = (px, sum(before))
     gap = lambda a, b: hypot(max(0, a[0] - b[2], b[0] - a[2]), max(0, a[1] - b[3], b[1] - a[3]))                 # noqa: E731
     for e in events or []:
-        n = first_picture(e["t"], fps)
+        n = first_picture(e["t"], fps, WRITTEN)
         if e.get("foot") or e.get("to") or n not in at or any(pan.get(k, 0) > PANS for k in (n - 1, n, n + 1)) or {n - 1, n, n + 1, n + 2} & set(cuts):
             continue
         quick = {who for k in (n - 2, n - 1, n) for who in by.get(k, {})}
@@ -653,9 +656,10 @@ def rows(source, fps, hits, out, w, h, lo, end, per=6, name="rows"):
 
 # ---------------------------------------------------------------- one film
 
-def first_picture(t, fps):
-    """The first picture that shows the film at t seconds or later (a cut at 7.5 s: picture 180 at 24 a second)."""
-    return -int(-(float(t) * fps - 1e-6) // 1)
+def first_picture(t, fps, late=0.0):
+    """The first picture that shows the film at t seconds or later (a cut at 7.5 s: picture 180 at 24 a second). late: how far a
+    second may have been written down after the one it means (a contact of events.json: WRITTEN)."""
+    return -int(-((float(t) - late) * fps - 1e-6) // 1)
 
 
 def draw_loop(target, a, b, folder, workers=4):
@@ -665,7 +669,7 @@ def draw_loop(target, a, b, folder, workers=4):
     if code or not made:
         raise CannotLook("the loop was not drawn: " + RL.why(lines)[0])
     for f in made:                       # the engine counts a loop's pictures in four digits, a film's in five
-        f.rename(f.with_name(f"f{int(f.stem[1:]) + round(a * 24):05d}.png"))
+        f.rename(f.with_name(f"f{int(f.stem[1:]) + int(a * 24 + .5):05d}.png"))      # (its picture nearest to the second, as render.mjs has it: at a half the later one)
 
 
 def main(argv=None, root=P.ROOT):

@@ -6,7 +6,7 @@
 {
   "type": "format",
   "id": "photo",
-  "version": "1.0",
+  "version": "1.1",
   "status": "active",
   "for_both": ["aspect", "platforms", "max_chars_line", "max_lines"],
   "kind": "still",
@@ -47,8 +47,8 @@
 - `panels`: 1–4 per piece. A carousel is **one** content piece.
 - Each panel is either:
   - `still`: a pose made for the photo (`still.js`; panel k is drawn at t = k s, k = 1, 2, …, as `render.mjs --piece=<id> --stills` reads it);
-  - `grab:<storyboard_id>@<seconds>`: a frame taken from the **textless master** (`master.mp4`) of the approved piece made from that storyboard.
-- A photo with grabbed panels waits until its video piece is approved.
+  - `grab:<storyboard_id>@<seconds>`: a frame taken from the **textless master** (`master.mp4`) of the finished piece made from that storyboard.
+- A photo with grabbed panels waits until its video piece is finished.
 
 ## 3. Text
 - **Margins:** `safe`, 60 px on every side.
@@ -76,4 +76,5 @@
 The owner only **looks** at a photo (there is no sound).
 
 ## Changelog
+- 1.1: a photo with grabbed panels waits for its video to be finished, not for a word of the owner. Nothing looks different.
 - 1.0: the first version in use.

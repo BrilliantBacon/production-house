@@ -44,7 +44,7 @@ One row per thing of the order, with the ID the order gives it: every ID of the 
 ## Framings
 <Only for the lot that builds the main character (the lot `hero`), a lot that adds a canvas, or a lot whose order lists `framings`: where he sits in each named camera, measured on real renders, in the form of the kit manual's header. `python3 src/prod/assets.py register` writes this block into the manual's header, and the storyboards are checked against it. `camera` is the camera at the home place of the set; when the order asks for the same framing at another place (the other end of a yard), give it beside it as `camera_<place>` (for example `camera_door`): the program keeps such keys as they are. Leave the section out of any other lot's report.>
 
-<`face_third` is `upper`, `middle` or `lower`: the third of the frame the middle of his face sits in (a storyboard's shot says the same word, and the program takes no other).>
+<`face_third` is `upper`, `middle` or `lower`: the third of the frame the middle of his face sits in (a storyboard's shot says the same word, and the program takes no other). A framing in which he is not seen has nothing to measure: it gives its `camera`, `"face_third": null`, and no bands.>
 
 ```json
 {
@@ -52,7 +52,8 @@ One row per thing of the order, with the ID the order gives it: every ID of the 
   "framings": {
     "wide": {"measured": true, "camera": {"cx": 540, "cy": 1000, "zoom": 1.0}, "whole_body": true, "face_third": "middle", "face_y": [<top>, <bottom>], "head_y": [<top>, <bottom>], "measured_face_y": [<top>, <bottom>], "measured_head_y": [<top>, <bottom>], "frame0_iris": {"centre": [<x>, <y>], "min_radius_px": <r>}},
     "medium": {…},
-    "close": {…}
+    "close": {…},
+    "<a framing without him>": {"measured": true, "camera": {…}, "whole_body": false, "face_third": null}
   },
   "bands_basis": "<how the bands were measured, and how much they were widened>",
   "frame0_iris_basis": "<how the frame-0 iris centre and radius were measured>"

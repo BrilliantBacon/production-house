@@ -28,7 +28,7 @@ piece, it names a file of the piece that is there (checks/final.jpg, or the bare
 second of the video (at 48.30) or a beat's frame. So a call made to try the program leaves no sign-off. The
 record is tied to the report's content (or the storyboard's): a new run with another result needs a new sign-off.
 Never waived: what holds a storyboard to the script and its components (H1, H2, S4), the family and no-advert rules
-(L1, L2), a report of another file, a missing report, the licences, the loudness, the owner's review.
+(L1, L2), a report of another file, a missing report, the licences, the loudness, the owner's word.
 The claims at blocking are the director's own call: `accept.py blocking --accept-failed "<why>"`.
 
 Output: 'PASS waive …', 'DRY waive …' (--dry-run) or 'ERROR waive …'; the last line is JSON.
@@ -106,10 +106,10 @@ def looked_at(why, pdir):
 def reason_problem(why, pdir=None):
     """None, or what a reason lacks: words, or (for a piece) the name of what was looked at."""
     if not sentence(why):
-        return "says what was looked at, what is seen or heard there, and why the work is right (a full sentence)"
+        return "says what was looked at, what is seen or measured there, and why the work is right (a full sentence)"
     if pdir is not None and not looked_at(why, pdir):
         return (f"names nothing of {Path(pdir).name} that was looked at: name a file of the piece that is there (checks/final.jpg), a "
-                f"second of the video (at 12.40) or a beat's frame (R4), and what is seen or heard there")
+                f"second of the video (at 12.40) or a beat's frame (R4), and what is seen or measured there")
     return None
 
 

@@ -11,7 +11,6 @@ usage:
     python3 src/prod/accept.py blocking   <content_id>                --by producer --second-look --note "<each note, and the beat that answers it>"
     python3 src/prod/accept.py piece      <content_id>                --by producer   [--looked "P7 at 21.50: <what is seen there>"]
     python3 src/prod/accept.py owner      <content_id> OK|FIX|DROP    --note "<the owner's words>" [--reason sound,timing,…]
-                                                                      [--unseen "<who said it, when, and why this film was not watched>"]
   every form but `owner`: [--verdict pass|revise] (default pass) [--note "<text>"] [--date YYYY-MM-DD]
                           [--own-work "<why nobody else looks at it>"]   with --by producer | maker: who passes it made it himself
 
@@ -35,7 +34,7 @@ What each one checks before a pass:
               --ahead: a film that is laid out begins when all that it uses itself is ready, and not when the last lot has made
               the last thing for the other films. The proof is the film's own: no line of its page waits for a call, a
               camera, a still or a sound; its needs list has no open gap; its layout holds, with no stand-in left. The lots that
-              are still open are written into the record, and `piece` asks for their pass before the owner sees the film.
+              are still open are written into the record, and `piece` asks for their pass before the film goes out.
 - blocking:   checks/blocking.json (blocking.py) is of the scene as it is now, and every claim holds (probe.py). When
               the picture is right and a claim's number on paper was a guess, the director accepts the claim:
               --accept-failed "P8: <why the picture is right>", each claim by its id, a colon and what is seen. A failing claim
@@ -59,21 +58,31 @@ What each one checks before a pass:
               exactly the ones the director asked to change. Anything else is the director's look again.
 - piece:      the blocking was passed; the claims, the cue check and the video check (probe.json, cuecheck.json,
               vcheck.json) have no error; the maker's report.md is there; the final file exists and is the one
-              finish.sh measured (checks/finish.json). It is not the file the owner sent back; it was mixed from the last
+              finish.sh measured (checks/finish.json). It is not the file the owner sent back, and a film that went into the
+              output before is still that very file (what is mended is the next version); it was mixed from the last
               frames and the last soundtrack; its frames were drawn with the scene and the kit as they are now, and its
               soundtrack made with the script, the moments and the palette as they are now (checks/rendered.json and
               sound.json, renderrec.py). A claim the director accepted and no number can hold is looked at
               on the finished scene (checks/final-looks.jpg, or the video at that second), and what is seen there is
               said: --looked "<claim> at <second>: <what is seen there>"; the record keeps it.
+              A version that answers words of the owner (or a finished film that the producer took back) says what became of each of
+              them: --mended "<what is seen now, at which second>", and its record names the words it answers. A version that the
+              owner dropped is refused.
+              A photo: no program measures one. Its panels are all there, its piece.md says who made them, and --looked says what is
+              seen on each (maker-checklist.md §4); its record stands on piece.md, and names every panel.
               Then it fills the piece.md header: `measured` from the finish report, `engine` from git and the piece's
               own source files, `effort`, `made` and `made_by` from the maker's report; and it sets the status
-              `ready_for_owner`.
-- owner:      nothing: the owner's word is the verdict. It writes the words into piece.md ("Owner notes") and sets
-              the status: OK -> approved, DROP -> dropped, FIX -> in_progress. The record names the file the owner saw.
-              An OK that was given before the film was made, or that somebody passed on, is kept as what it is (--unseen): on the
-              film's page, on the record and on the facts page of the output, until the owner has watched it and says OK again.
-              Then it writes the season's output (output/<season_id>/, src/common/outputlib.py): the script, every film with
-              the OK, its cover, the facts page. That folder is what another project takes.
+              `ready_for_owner`: the film is finished.
+              Then it writes the season's output (output/<season_id>/, src/common/outputlib.py): the script, the newest finished
+              film of each episode, its cover, the facts page. That folder is what another project takes, and where the owner
+              watches the films. Nothing waits for them. A fault that is found later: --verdict revise --note "<what>" takes the film
+              out again, and the next version mends it.
+- owner:      nothing: the owner's word is the verdict, whenever it comes. It writes the words into piece.md ("Owner notes")
+              and sets the status: OK -> approved, DROP -> dropped, FIX -> in_progress. The record names the file the owner saw.
+              The output follows: an OK stands on its facts page; a film that is sent back or dropped goes out at once. The mend of
+              a FIX is the next version, which begins as this film (newpiece.py) and goes into the output when it is finished; when a
+              newer version is being made already, the words go into that one (its piece.md, "change_note"). A FIX of a version that a newer
+              finished one has replaced is refused: the owner watches the film that stands in the output.
 The programs serve the work (video-production.md, rule 7): when a check fails because the tool cannot measure
 something that is right, the limit is logged (toollimit.py, VP30) and the check is signed off (waive.py, VP31);
 `storyboard` and `piece` then take the signed-off errors as settled and name the limit in their record. `build` and
@@ -1059,8 +1068,65 @@ def numbers(held, loose, word):
     return (f"; {word}: {said}" if held else "") + (f"; not held, for a look on the finished scene: {', '.join(loose)}" if loose else "")
 
 
+def dropped(pdir, header):
+    """Why a version that the owner dropped is accepted no more, and the way on."""
+    word = R.latest(pdir / "piece.md", FUNCTIONS["owner"]) or {}
+    return (f"{pdir.name} was dropped by the owner on {word.get('date') or '-'} (\"{str(word.get('note') or '-')[:120]}\"). " + (
+        f"When the owner takes the word back: python3 src/prod/accept.py owner {pdir.name} OK --note \"<the owner's words>\"" if OUT.went_out(pdir) else
+        f"When the owner wants it after all, a new version goes on from it: {OUT.next_version(header)}"))
+
+
+def owed_words(a, pdir, ph):
+    """What this version has to answer: each word that was said about an older one and that no version has answered yet (outputlib.films_of, "back"). Whoever
+    accepts it has looked for every one of them, and says what became of it (--mended). -> the words of the basis; the record names what it answers."""
+    owed, photo = OUT.owed_by(pdir, ph), ph.get("format") == "photo"
+    a.record_extra = {**(getattr(a, "record_extra", None) or {}), "answers": [{key: w[key] for key in ("piece", "line", "words")} for w in owed]}
+    if not owed:
+        return []
+    said, late = a.mended or "", OUT.said_after(owed, pdir, ph)
+    unsaid = [str(n) for n in range(1, len(owed) + 1) if len(owed) > 1 and not re.search(rf"(?:^|[;\n])\s*{n}\s*[:)]\s*\S", said)]        # (a second, "to 2: …", is no number of a word)
+    problem = WV.reason_problem(said, None if photo else pdir) or (f"says nothing of {', '.join(unsaid)}" if unsaid else None)
+    if problem:
+        form = "; ".join(f"{n}: <what is seen now, at which second>" for n in range(1, len(owed) + 1)) if len(owed) > 1 else "<what is seen now, at which second>"
+        raise Refuse(f"{OUT.in_words(owed)}, and this version is the answer: look at the finished film for {'each of them' if len(owed) > 1 else 'it'} (of a sound: what the checks measure "
+                     f"there now; the owner is told to listen for it), and say what became of {'them' if len(owed) > 1 else 'those words'}: --mended \"{form}\""
+                     + (f" (it {problem})" if said else "")
+                     + (f". Its film was all made before {OUT.in_words(late)}, and is that very file still: what it does not have right yet is mended first, each thing by the function that "
+                        f"owns it, then python3 src/prod/closing.py {pdir.name}" if late else ""))
+    a.record_extra["mended"] = said
+    return [f"it answers {P.plural(len(owed), 'word')} about {', '.join(dict.fromkeys(w['piece'] for w in owed))}"]
+
+
+def check_photo(a, pdir, ph):
+    """A photo. No program measures one (maker-checklist.md §4): its panels are all there, its page says who made them, and whoever accepts it has looked at
+    every one of them and says what is there. The record stands on piece.md, and names every panel's file."""
+    storyboard_of(pdir)
+    final, want = pdir / str((ph.get("files") or {}).get("final")), (ph.get("render") or {}).get("duration_s")
+    have, went = sorted((pdir / "renders").glob("p[0-9]*.jpg")), OUT.went_out(pdir)
+    if went and not OUT.is_marked(pdir, ph, went):
+        raise Refuse(OUT.closed(pdir, ph))
+    back = sent_back(pdir, ph)
+    if back:
+        raise Refuse(back)
+    if not final.is_file() or len(have) != want:
+        raise Refuse(f"{P.plural(want or 0, 'panel')} planned, and {len(have)} in {P.rel(pdir / 'renders')}/ (p01.jpg, p02.jpg …: src/video/still.sh, one command for each)")
+    lost = [key for key in ("made", "made_by") if not ph.get(key)]
+    if lost:
+        raise Refuse(f"{P.rel(pdir / 'piece.md')} has no {' and no '.join(lost)}: a photo's page is filled in by whoever made it (maker-checklist.md §4)")
+    if not WV.sentence(a.looked or ""):
+        raise Refuse("no program looks at a photo: open every panel, and its copy of 360 px, and say what is seen on them: --looked \"<panel by panel>\"")
+    basis = [f"{P.plural(len(have), 'panel')}, each looked at", *owed_words(a, pdir, ph)]
+    a.fill, a.record_extra = {}, {**a.record_extra, "looked": a.looked, **OUT.mark_of(pdir, ph)}
+    return pdir / "piece.md", "; ".join(basis)
+
+
 def check_piece(a):
     pdir = piece_dir(a.target)
+    ph, _ = P.read_header(pdir / "piece.md")
+    if ph.get("status") == "dropped":
+        raise Refuse(dropped(pdir, ph))
+    if ph.get("format") == "photo":
+        return check_photo(a, pdir, ph)
     sb = storyboard_of(pdir)
     left, others = own_open(sb)
     if left:
@@ -1070,7 +1136,7 @@ def check_piece(a):
     rh, problem = P.read_header(report)
     if problem or rh.get("type") != "report" or rh.get("piece") != pdir.name:
         raise Refuse(problem or f'{P.rel(report)}: the header must have "type": "report" and "piece": "{pdir.name}"')
-    if rh.get("goes_on_from") and not (rh.get("made") and rh.get("made_by")):       # it came along with the film the owner passed (newpiece.py)
+    if rh.get("goes_on_from") and not (rh.get("made") and rh.get("made_by")):       # it came along with the finished film before it (newpiece.py)
         raise Refuse(f'{P.rel(report)} is still the report of {rh["goes_on_from"]}: write what became of each mend under "What this version mends", and in the header '
                      f'"made", "made_by" and "effort" of this version')
     if scripted(pdir) and R.state(pdir / "checks" / "blocking.json", FUNCTIONS["blocking"]) != "pass":
@@ -1078,7 +1144,6 @@ def check_piece(a):
     stale = of_storyboard(pdir)
     if stale:
         raise Refuse(stale)
-    ph, _ = P.read_header(pdir / "piece.md")
     final = (ph.get("files") or {}).get("final")
     if not final or not (pdir / final).is_file():
         raise Refuse(f"the final file is missing ({final})")
@@ -1108,11 +1173,15 @@ def check_piece(a):
         return f"{n} errors signed off ({rec['limit']})"
 
     basis = []
-    back = sent_back(pdir, pdir / final)
+    back = sent_back(pdir, ph)
     if back:
-        raise Refuse(f"{final} is the very file the owner sent back on {back['date']} (\"{str(back.get('note') or '')[:80]}\"): mend what the owner "
-                     f"named, and make the file again. When the owner takes the word back: accept.py owner {pdir.name} OK --note \"<the owner's words>\"")
+        raise Refuse(back)
+    went = OUT.went_out(pdir)
+    if went and went["file_sha1"] != P.sha1_of(pdir / final):
+        raise Refuse(f"{pdir.name} was finished on {went['date']}, and {Path(final).name} is another file now. A finished film is never changed (it stood in the output, and somebody "
+                     f"may have taken it): what is mended is the next version, which begins with what stands here: {OUT.next_version(ph)}")
     limits_logged(report)
+    basis += owed_words(a, pdir, ph)
     got = read_json(pdir / "checks" / "probe.json", "claims report")
     signed = errors_of("probe.json", got, "the claims has {n} errors (checks/probe.json)")
     same("probe.json", got, "scene_sha1", pdir / "scene.js", "run blocking.py --final on the finished scene")
@@ -1167,10 +1236,11 @@ def check_piece(a):
     if others:
         a.record_extra = {**(getattr(a, "record_extra", None) or {}), "alone": others}
         basis.append(f"passed while the build goes on for other films ({'; '.join(others)}): all that it shows itself has passed. Its pictures are kept "
-                     f"before the next hand-in: python3 src/prod/rigcheck.py {K.of_season(H.parse_id(pdir.name)['series'])['id']} --add {pdir.name}:shots")
+                     f"before the next hand-in: {rigcheck.add_command(K.of_season(H.parse_id(pdir.name)['series']), pdir, ph)}")
     for key in ("made", "made_by"):
         if not rh.get(key):
             raise Refuse(f'the report\'s header has no "{key}"')
+    a.record_extra = {**(getattr(a, "record_extra", None) or {}), "file_sha1": P.sha1_of(pdir / final)}
     a.fill = {"engine": engine_state(pdir), "measured": {k: finish.get(k) for k in MEASURED},
               "effort": {**(ph.get("effort") or {}), **(rh.get("effort") or {})}, "made": rh["made"], "made_by": rh["made_by"]}
     return report, "; ".join(basis)
@@ -1179,7 +1249,7 @@ def check_piece(a):
 def looked_at(a, pdir, looks):
     """The claims of a finished piece that are held by a look (probe.py "looks"): whoever accepts the piece has looked at
     them, and says what is there (--looked). Returns the words for the basis; the record keeps what was said."""
-    a.record_extra = {"looked": a.looked}
+    a.record_extra = {**(getattr(a, "record_extra", None) or {}), "looked": a.looked}
     if not looks:
         return ""
     unsaid = [k for k in looks if not re.search(rf"(?<![\w.]){re.escape(k.split('@')[0])}\b", a.looked or "")]
@@ -1196,19 +1266,68 @@ CHECKS = {"staging": check_staging, "build": check_build, "storyboard": check_st
           "piece": check_piece}
 
 
-def sent_back(pdir, final):
-    """The owner's FIX of this very file, or None: the last word of the owner about the piece is a FIX, and the final file is
-    byte for byte the one the owner saw. (An old FIX does not name the file: it is then the one of the
-    finish of that time, which does not say what it was mixed from.)"""
+def sent_back(pdir, ph):
+    """Why this version is not accepted once more, or None: the last word of the owner about it is a FIX (or a DROP), and the film is byte for byte the one they
+    saw. (An old FIX does not name the file: it is then the one of the finish of that time, which does not say what it was mixed from.)"""
     last = R.latest(Path(pdir) / "piece.md", FUNCTIONS["owner"]) or {}
-    if last.get("owner_verdict") != "FIX" or not Path(final).is_file():
+    if last.get("owner_verdict") not in ("FIX", "DROP"):
         return None
-    saw = last.get("file_sha1")
-    if not saw:
+    if not last.get("file_sha1"):
         f = Path(pdir) / "checks" / "finish.json"
         finish = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {}
-        saw = None if finish.get("from") else finish.get("sha1")
-    return last if saw == P.sha1_of(final) else None
+        last = {**last, "file_sha1": None if finish.get("from") else finish.get("sha1")}
+    if not OUT.is_marked(pdir, ph, last):
+        return None
+    return (f"{(ph.get('files') or {}).get('final')} is the very file the owner sent back on {last['date']} (\"{str(last.get('note') or '')[:80]}\"): "
+            f"what the owner named is mended in the next version: {OUT.next_version(ph)}. When the owner takes the word back: accept.py owner {pdir.name} OK --note \"<the owner's words>\"")
+
+
+def goes_into(pdir, who, words, date):
+    """What comes next when a finished film was sent back: its next version. When a newer one is being made already, the words go into that one
+    (its "change_note"), and nobody opens another."""
+    h = P.read_header(pdir / "piece.md")[0]
+    work = OUT.film_of(pdir, h)["work"]
+    if not work:
+        return f"the version that mends it, which begins as this film: {OUT.next_version(h)}"
+    said = f"{who} sent {pdir.name} back on {date}: \"{words}\""
+    set_header(work[0] / "piece.md", {"change_note": "; ".join(x for x in (work[1].get("change_note"), said) if x)})
+    made = " Its film was all made before them: it is mended before it is accepted" if made_already(pdir, h) else ""
+    return (f"{work[0].name}, which is being made already: these words stand in its piece.md now (\"change_note\"), it mends them too, and its acceptance asks what became of them "
+            f"(--mended). No other version is opened.{made}")
+
+
+def made_already(pdir, h):
+    """{the version that is being made: the hash of its film}, when that film was all made before a word about this one was said, or None. The word keeps it: as
+    long as it is that very file, nobody has mended it with those words in mind (outputlib.said_after)."""
+    work = None if h.get("format") == "photo" else OUT.film_of(pdir, h)["work"]               # (a photo is several files, and no program can say which of them was mended)
+    final = work and work[0] / str((work[1].get("files") or {}).get("final"))
+    return {work[0].name: P.sha1_of(final)} if work and OUT.number_of(work[0]) > OUT.number_of(pdir) and final.is_file() else None
+
+
+def stands(film):
+    """How the version that counts is spoken of: it stands in the output, unless something held it up."""
+    season = P.series_of(Path(P.id_path(film)).parent.name)
+    there = any(f.get("piece") == film for f in (OUT.read(season) or {}).get("films") or [])
+    return f"{film} stands in the output" if there else f"{film} is finished, and is the one that counts (it is not in the output yet: python3 src/output.py {season} says why)"
+
+
+def elsewhere(pdir, verdict, date):
+    """What the owner's OK or DROP leaves as it is, when it was said of a version that is not the only one: one line, or None."""
+    at, me = OUT.film_of(pdir, P.read_header(pdir / "piece.md")[0]), OUT.number_of(pdir)
+    word = lambda film, what: f"python3 src/prod/accept.py owner {film} {what} --note \"<the owner's words>\""                        # noqa: E731
+    out, work, back = at["out"] and at["out"][0].name, at["work"] and at["work"][0].name, at["back"] and at["back"][0]["piece"]
+    if out and out != pdir.name:
+        return stands(out) + (f", and this OK changes nothing there. When the owner wants {pdir.name} back: their DROP of the newer one, {word(out, 'DROP')}" if verdict == "OK" else "")
+    if work and OUT.number_of(work) > me:
+        return f"{work} is being made, and takes its place when it is finished. When the owner does not want that one: {word(work, 'DROP')}"
+    if verdict == "OK" and back and OUT.number_of(back) > me:
+        return (f"{back} was sent back before, and its mend is still owed: it takes the place of {pdir.name} when it is finished. When the owner is content with {pdir.name} and does not want "
+                f"it any more: {word(back, 'DROP')}")
+    if verdict == "DROP" and back:
+        return f"{back} was sent back before, and its mend is still owed. When the owner does not want that film at all: {word(back, 'DROP')}. When it is good as it is: {word(back, 'OK')}"
+    if verdict == "DROP" and any(OUT.number_of(film) < me and OUT.went_out(film) for fmt, _, film in P.pieces_in(pdir.parent) if fmt == pdir.name.split("-")[-2]):
+        return f"nothing stands in the output for it now. An older version comes back with the owner's OK: {word('<its content id>', 'OK')}"
+    return None
 
 
 def owner_verdict(a, date):
@@ -1217,8 +1336,6 @@ def owner_verdict(a, date):
         raise Refuse("the owner's verdict is OK, FIX or DROP")
     if not a.note:
         raise Refuse('give the owner\'s words: --note "<word for word>"')
-    if a.unseen is not None and (verdict != "OK" or not WV.sentence(a.unseen)):
-        raise Refuse("--unseen goes with an OK, and says in a sentence who said it, when, and why this film was not watched")
     reasons = [x.strip() for x in (a.reason or "").split(",") if x.strip()]
     bad = [x for x in reasons if x not in FIX_REASONS]
     if bad:
@@ -1227,47 +1344,63 @@ def owner_verdict(a, date):
     f = pdir / "piece.md"
     h, _ = P.read_header(f)
     final = pdir / str((h.get("files") or {}).get("final"))
-    if verdict != "DROP":                    # the owner may drop a video at any time; OK and FIX are about a finished one
-        if h.get("status") in ("planned", "in_progress") and not sent_back(pdir, final):       # (or about the file of the FIX)
-            raise Refuse(f'the owner reviews a finished piece: {pdir.name} has the status "{h.get("status")}" (accept.py piece comes first)')
-        if scripted(pdir):                   # a typed status proves nothing: the acceptance is a record on the maker's report
-            if R.state(pdir / "report.md", FUNCTIONS["piece"]) != "pass":
-                raise Refuse(f"{pdir.name} has no acceptance record on its report as it is now (accept.py piece comes first)")
-            if P.verdict_of(sb_file(h.get("storyboard") or "-")) != "approved" or of_storyboard(pdir):
-                raise Refuse(f"{pdir.name} was made from a storyboard that has changed since, or that is no longer approved (a new "
-                             f"script revision?): the video is not the current one; python3 src/pipeline.py names what is owed")
-    owner, unseen = dict(h.get("owner") or {}), (a.unseen or "").strip() or None
-    owner.pop("unseen", None)                # what was only passed on is said by the owner now
-    owner.update(rounds=int(owner.get("rounds") or 0) + (0 if unseen else 1), verdict=verdict, date=date,       # (a round is a look)
-                 fix_reasons=list(owner.get("fix_reasons") or []) + reasons, **({"unseen": unseen} if unseen else {}))
+    went, at = OUT.went_out(pdir), OUT.film_of(pdir, h)
+    if verdict != "DROP":                    # the owner may drop a film at any time; OK and FIX are about a finished one
+        if h.get("status") == "dropped" and not went and scripted(pdir):
+            raise Refuse(f"it never was finished: {dropped(pdir, h)}")
+        if h.get("status") in ("planned", "in_progress") and not went and not sent_back(pdir, h):       # (one that was sent back or taken back was finished once)
+            raise Refuse(f'the owner speaks of a finished film: {pdir.name} has the status "{h.get("status")}" (accept.py piece comes first)')
+        newer = at["out"] and at["out"][0].name
+        if verdict == "FIX" and newer and OUT.number_of(newer) > OUT.number_of(pdir):
+            raise Refuse(f"{stands(newer)}, in the place of {pdir.name}: when that is the film the owner watched, the word is about it (accept.py owner {newer} FIX …). When they "
+                         f"want the older one, mended: first their DROP of the newer one (accept.py owner {newer} DROP …), then this word again")
+        # a typed status proves nothing: the acceptance is a record. The word is about the file the owner watched, whatever the script or the storyboard have become since
+        if scripted(pdir) and not OUT.accepted(pdir) and not went:
+            raise Refuse(f"{pdir.name} has no acceptance record on its report as it is now (accept.py piece comes first)")
+        if went and not OUT.is_marked(pdir, h, went):
+            raise Refuse(f"{final.name} is not the file that was finished as {pdir.name} on {went['date']}, and the owner watched that one: bring it back first (the output holds "
+                         f"a copy of it)" if h.get("format") != "photo" else
+                         f"a panel of {pdir.name} is not the file that was finished on {went['date']}, and the owner saw that one: bring it back first (the output holds a copy of each)")
+    owner = dict(h.get("owner") or {})
+    owner.pop("unseen", None)                # (an older version kept an OK that was given without a look: it is a real one now)
+    owner.update(rounds=int(owner.get("rounds") or 0) + 1, verdict=verdict, date=date, fix_reasons=list(owner.get("fix_reasons") or []) + reasons)
     engine = h.get("engine") or {}
     held = held_since(pdir, engine) if engine.get("dirty") else None             # (the producer commits after the acceptance: that commit holds the film)
     set_header(f, {"status": OWNER_STATUS[verdict], "owner": owner, **({"engine": {**engine, "commit": held, "dirty": False}} if held else {})})
     text = f.read_text(encoding="utf-8").rstrip("\n")
     if not re.search(r"^## Owner notes\s*$", text, re.M):
         text += "\n\n## Owner notes"
-    text += f"\n- {'The owner, who has not watched this film' if unseen else 'Owner round ' + str(owner['rounds'])} ({date}): \"{a.note}\" → {verdict}" \
-        + (f" ({unseen})" if unseen else "") + "\n"
+    text += f"\n- Owner round {owner['rounds']} ({date}): \"{a.note}\" → {verdict}\n"
     f.write_text(text, encoding="utf-8")
-    R.add(f, FUNCTIONS["owner"], "owner", "pass" if verdict == "OK" else ("fail" if verdict == "DROP" else "revise"),
-          a.note, date=date, owner_verdict=verdict, file_sha1=P.sha1_of(final) if final.is_file() else None, unseen=unseen)
-    print(f"{verdict} owner {pdir.name} status {OWNER_STATUS[verdict]}" + (" (not watched: the output says so; when the owner has watched it, the same command without --unseen)" if unseen else ""))
-    out = to_output(P.series_of(pdir.parent.name))
-    if verdict == "OK" and scripted(pdir):
-        print(f"next: hold the kit to this film: python3 src/prod/rigcheck.py {K.of_season(K.season_of(pdir.name))['id']} --add {pdir.name}:shots")
-    print(json.dumps({"errors": 0, "piece": pdir.name, "status": OWNER_STATUS[verdict], "output": out}))
-    return 0
+    was_finished = went or OUT.is_finished(pdir, h) or not scripted(pdir) and h.get("status") in OUT.FINISHED        # (one that is dropped while it is being made has no file that anybody watched)
+    R.add(f, FUNCTIONS["owner"], "owner", "pass" if verdict == "OK" else ("fail" if verdict == "DROP" else "revise"), a.note, date=date, owner_verdict=verdict,
+          **(OUT.mark_of(pdir, h) if was_finished else {}), made=made_already(pdir, h) if verdict == "FIX" else None)
+    print(f"{verdict} owner {pdir.name} status {OWNER_STATUS[verdict]}")
+    season = P.series_of(pdir.parent.name)
+    there = [x["file"] for q in (OUT.read(season) or {}).get("films") or [] if q.get("piece") == pdir.name for x in q.get("files") or []]
+    out = to_output(season)
+    still = [n for n in there if verdict != "OK" and (OUT.folder_of(season) / n).is_file() and n not in OUT.written(OUT.read(season))]
+    if verdict == "FIX":
+        print(f"next: the page that owns the note first (video-production.md §5c); then {goes_into(pdir, 'the owner', a.note, date)}")
+    elif elsewhere(pdir, verdict, date):
+        print(f"NOTE {elsewhere(pdir, verdict, date)}")
+    if still:
+        print(f"ERROR accept {pdir.name} the word is on the record (do not give it again), but {', '.join(still)} still stands in the output: somebody changed it by hand. Move it away")
+    print(json.dumps({"errors": len(still), "piece": pdir.name, "status": OWNER_STATUS[verdict], "output": out}))
+    return 1 if still else 0
 
 
 def to_output(season_id):
-    """The season's output, written as the owner's word stands now (src/common/outputlib.py). The word is on the record already: what stops the
-    copying is named, and stops nothing else."""
+    """The season's output, written as its films stand now (src/common/outputlib.py). The acceptance, or the owner's word, is on the record already:
+    what stops the copying is named, and stops nothing else."""
     try:
         got = OUT.fill(season_id, P.ROOT)
     except (OUT.OutputError, OSError) as e:
         print(f"WARN output {season_id} - {e}; when that is put right: python3 src/output.py {season_id}")
         return None
     where = f"{OUT.FOLDER}/{season_id}/"
+    for wrong in got["bad"]:
+        print(f"WARN output {season_id} - {wrong}; when that is put right: python3 src/output.py {season_id}")
     if got["wrote"] or got["took_out"]:
         print(f"OUTPUT {where}: " + "; ".join(x for x in (f"written: {', '.join(got['wrote'])}" if got["wrote"] else "",
                                                           f"taken out: {', '.join(got['took_out'])}" if got["took_out"] else "") if x))
@@ -1288,13 +1421,13 @@ def main(argv=None):
     ap.add_argument("--accept-failed", action="append", dest="accept_failed",
                     help="blocking, the director: the failing claims whose picture is right, each with why (\"P8: <why>\"); with a pass or a revise")
     ap.add_argument("--change", help="blocking, with a revise: the beats the mend has to change (\"R4, R7\"); without it, every beat the notes name")
-    ap.add_argument("--looked", action="append", help="piece: what is seen on the finished scene at each claim that is held by a look (\"P7 at 48.30: <what>\"); one text for all of them, or once for each")
+    ap.add_argument("--looked", action="append", help="piece: what is seen on the finished scene at each claim that is held by a look (\"P7 at 48.30: <what>\"); one text for all of them, or once for each. A photo: what is seen on its panels")
+    ap.add_argument("--mended", help="piece, a version that answers a film that was sent back: what became of those words (\"<what is seen now, at which second>\"; several: \"1: …; 2: …\")")
     ap.add_argument("--ahead", help="storyboard: why this film may begin before its lots are finished: what they still make, and that it shows none of it")
     ap.add_argument("--not-met", dest="not_met", help="build: why this lot may pass although its things never stood on the season's meeting sheet (lots.py)")
     ap.add_argument("--second-look", dest="second_look", action="store_true",
                     help="blocking: the producer's look at a mend, after the director's notes (needs blockdiff.py)")
     ap.add_argument("--own-work", dest="own_work", help="with --by producer | maker: whoever passes it made it himself; why nobody else looks at it")
-    ap.add_argument("--unseen", help="owner, with an OK that was given before this film could be seen, or that somebody passed on: who said it, when, and why it was not watched")
     ap.add_argument("--date", default=datetime.date.today().isoformat())
     a = ap.parse_args(argv)
     a.looked = " ".join(a.looked) if a.looked else None                  # said once for each claim, or in one text: all of it counts
@@ -1308,10 +1441,10 @@ def main(argv=None):
             raise Refuse("--second-look is for a blocking")
         if a.ahead is not None and a.what != "storyboard":
             raise Refuse("--ahead goes with the approval of a storyboard")
+        if a.mended is not None and (a.what != "piece" or a.verdict != "pass"):
+            raise Refuse("--mended goes with the acceptance of a finished film (piece)")
         if a.change is not None and (a.what != "blocking" or a.verdict != "revise"):
             raise Refuse("--change goes with the notes on a blocking (--verdict revise)")
-        if a.unseen is not None:
-            raise Refuse("--unseen goes with the owner's OK")
         if a.own_work is not None and (a.verdict != "pass" or a.second_look or a.by.split("/")[0] not in OWN or not WV.sentence(a.own_work)):
             raise Refuse(f"--own-work goes with a plain pass by the one who made it (--by {' | '.join(OWN)}), and says in a sentence why nobody else looks at it")
         if a.by.split("/")[0] != BY[a.what] and a.own_work is None and not (a.what == "blocking" and a.second_look and a.verdict == "pass"):
@@ -1326,9 +1459,18 @@ def main(argv=None):
                       "build": lambda: P.ROOT / "content" / a.target / "build" / f"report-{a.extra}.md",
                       "storyboard": lambda: sb_file(a.target),
                       "blocking": lambda: piece_dir(a.target) / "checks" / "blocking.json",
-                      "piece": lambda: piece_dir(a.target) / "report.md"}[a.what]()
+                      "piece": lambda: OUT.report_of(piece_dir(a.target))}[a.what]()
             if not target.is_file():
                 raise Refuse(f"no {P.rel(target)}")
+            if a.what == "piece":
+                film, h = target.parent, P.read_header(target.parent / "piece.md")[0] or {}
+                if h.get("status") == "dropped":
+                    raise Refuse(dropped(film, h))
+                if OUT.the_ok(film, h):
+                    raise Refuse(f"the owner has said OK to {film.name}: it stays as it is. What is better is its next version, which takes its place when it is finished: {OUT.next_version(h)}")
+                newer = OUT.film_of(film, h)["out"]
+                if newer and OUT.number_of(newer[0]) > OUT.number_of(film):
+                    raise Refuse(f"{stands(newer[0].name)}, in the place of {film.name}: when the fault is in that one too, the word is about it")
             basis = "notes"
             if a.what == "blocking":
                 change = to_change(a, target)           # the beats the mend is held to (the second look)
@@ -1341,9 +1483,14 @@ def main(argv=None):
         print(f"ERROR accept {a.target} {e}")
         print(json.dumps({"errors": 1, "accepted": False}))
         return 1
-    if a.what == "piece" and a.verdict == "pass":
-        pdir = target.parent
-        set_header(pdir / "piece.md", {**a.fill, "status": "ready_for_owner"})
+    pdir = target.parent
+    was = (P.read_header(pdir / "piece.md")[0] or {}) if a.what == "piece" else {}
+    back = a.what == "piece" and a.verdict == "revise" and (was.get("status") in OUT.FINISHED or bool(OUT.went_out(pdir)))        # the producer takes a finished film back
+    if a.what == "piece" and a.verdict == "pass":                       # (the same file once more, with the owner's OK on it: that word stays)
+        set_header(pdir / "piece.md", {**a.fill, "status": "approved" if OUT.the_ok(pdir, was) else "ready_for_owner"})
+    elif back:                                                          # the word names its file, which is never changed
+        a.record_extra = {**(getattr(a, "record_extra", None) or {}), **OUT.mark_of(pdir, was), "made": made_already(pdir, was)}
+        set_header(pdir / "piece.md", {"status": "in_progress"})
     if a.own_work:
         a.record_extra = {**(getattr(a, "record_extra", None) or {}), "own_work": a.own_work.strip()}
     kept, said = draw_sheets(a) if a.what == "build" and a.verdict == "pass" and a.draws else (None, [])
@@ -1353,12 +1500,19 @@ def main(argv=None):
         rigcheck.store_kept(kept, a.target, a.extra, P.ROOT)
     for line in said:
         print(line)
-    if a.what == "piece" and a.verdict == "pass" and a.fill["engine"]["dirty"]:
+    if a.what == "piece" and a.verdict == "pass" and (a.fill.get("engine") or {}).get("dirty"):
         names, out = not_in_git(pdir)
         print(f"NOTE {pdir.name}: its record names the commit before it (\"dirty\"), for git does not hold yet what it was made from: {', '.join(names[:6])}"
-              + (f" and {len(names) - 6} more" if len(names) > 6 else "") + ". Commit it now, before the kit goes on for another film: the owner's word then "
-              "enters the commit that holds it" + (f" (.gitignore leaves out {', '.join(out)}: git add -f)" if out else ""))
-    print(json.dumps({"errors": 0, "accepted": a.verdict == "pass", "function": FUNCTIONS[a.what], "output": rec["output"]}))
+              + (f" and {len(names) - 6} more" if len(names) > 6 else "") + ". Commit it now, before the kit goes on for another film, and give this command again: the "
+              "record then names the commit that holds it" + (f" (.gitignore leaves out {', '.join(out)}: git add -f)" if out else ""))
+    folder = None
+    if back or a.what == "piece" and a.verdict == "pass":               # taken back: it goes out of the output; finished: it goes into it
+        folder = to_output(P.series_of(pdir.parent.name))
+        if a.verdict != "pass":
+            print(f"next: {goes_into(pdir, 'the producer', a.note, a.date)}")
+        elif scripted(pdir) and was.get("format") != "photo":           # the kit is held to it from now on
+            print(f"next: hold the kit to this film: {rigcheck.add_command(K.of_season(K.season_of(pdir.name)), pdir, was)}")
+    print(json.dumps({"errors": 0, "accepted": a.verdict == "pass", "function": FUNCTIONS[a.what], "output": rec["output"], **({"folder": folder} if a.what == "piece" else {})}))
     return 0
 
 

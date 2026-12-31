@@ -17,6 +17,8 @@ kit's:
 Such a program works on a copy of the kit made when it starts (in the computer's temp folder, gone when the program ends):
 nobody sees the lot's half-changed file, and nobody else's change comes in while it draws. A file that was taken and not changed
 does nothing: the kit's own is drawn, as it is now (a file taken only to be read must not hide what its lot hands in later).
+And when the lot put a file of its own into the list in brand.js, and others handed in files of theirs since, the desk draws with
+both: the list is the kit's as it is now, with this lot's own names in it, as the hand-in will write it.
 Without --desk the three checks draw from such a copy too, of the kit as it stands: a hand-in meanwhile is nothing to them.
 A lot's own scratch (roughs, a page of tries) is a file of the desk whose name ends with lab.js (<lot>-lab.js): the desk draws
 with it, without a line in brand.js, and it never goes into the kit.
@@ -169,6 +171,17 @@ def one_list(mine, taken, kits):
     return [LIST.sub(lambda m: m[1] + body + m[3], x, count=1) for x in (mine, taken, kits)]
 
 
+def with_theirs(desk, rig):
+    """(brand.js as this desk draws with it, the names others put into its list since it was taken, whether they changed anything else in it), when somebody
+    else changed the kit's since then; None when there is nothing to put together, or it cannot be done by the names (then --take does it)."""
+    mine, taken, kits = desk / "brand.js", desk / TAKEN / "brand.js", rig / "brand.js"
+    if not (mine.is_file() and taken.is_file() and kits.is_file()) or same(mine, taken) or same(taken, kits):
+        return None
+    texts = [f.read_bytes().decode("utf-8", "surrogateescape") for f in (mine, taken, kits)]
+    both = one_list(*texts)
+    return both and (both[0], [n for n in listed(texts[2]) if n not in listed(texts[1]) and n not in listed(texts[0])], both[1] != both[2])
+
+
 def outermost(part):
     """The names a piece of a file gives at its own outermost level (what stands deeper in it is its own affair)."""
     lines = [line for line in part.splitlines() if line.strip()]
@@ -282,7 +295,9 @@ def bench(kit, desk, root=P.ROOT, labs=True):
     scratch = [n for n in files(desk) if is_lab(n)]
     for name in [n for n in changed(desk) if labs or n not in scratch]:
         shutil.copyfile(desk / name, there / name)
-    brand = there / "brand.js"
+    brand, both = there / "brand.js", with_theirs(desk, rig)
+    if both:                                                           # (else a file that somebody handed in since would be drawn by nobody here)
+        brand.write_bytes(both[0].encode("utf-8", "surrogateescape"))
     if labs and scratch and brand.is_file():
         code = brand.read_text(encoding="utf-8")
         more = "".join(f", '{n}'" for n in scratch if n not in (listed(code) or scratch))
@@ -298,10 +313,13 @@ def sit(name, root=P.ROOT, labs=True):
     if not lot or not files(desk):
         raise Stop(f"nothing lies on the desk {name} ({P.rel(desk, root)}): python3 src/prod/desk.py {season} {lot or '<lot>'} --take <file>")
     mine = changed(desk)
-    old = [n for n in behind(desk, K.path(kit, "rig", root)) if n in mine]
+    rig = K.path(kit, "rig", root)
+    both = with_theirs(desk, rig)
+    old = [n for n in behind(desk, rig) if n in mine and not (n == "brand.js" and both and not both[2])]
     K.DESK = bench(kit, desk, root, labs)
     RL.ANIM = K.DESK / "src/anim"
     print(f"NOTE desk {name}: the kit as it is now" + (f", with this desk's {', '.join(mine)}" if mine else ", as it is: nothing on this desk is changed")
+          + (f" (and with {', '.join(both[1])}, which others put into the list of brand.js since you took it)" if both and both[1] else "")
           + (f". Somebody else changed {', '.join(old)} in the kit since you took it: --take it again, and both changes are in yours" if old else ""))
 
 

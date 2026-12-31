@@ -68,11 +68,11 @@ from pathlib import Path                 # noqa: E402
 
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")                       # the sounds are made side by side instead
 
-import numpy as np                       # noqa: E402
-
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))        # the libraries both modules share
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "anim" / "audio"))
+import ownpython                         # noqa: E402,F401  (first: the house's own Python, which has numpy)
+import numpy as np                       # noqa: E402
 import header as H                       # noqa: E402
 import hearlib as HL                     # noqa: E402
 import kitlib as K                       # noqa: E402
@@ -176,15 +176,20 @@ def in_mix(pdir, path, cues, sb, bed_cues=()):
                         **(stands or {}), "word": HL.word(stands) if stands else "there", "what": r["what"]})
             continue
         a, b = float(r["start"]) - .26, float(r["end"]) + .06
-        mine = [k for k, c in enumerate(cues) if a <= c["at"] <= b and c.get("name") == names.get(r["id"])]
-        got = [(k, q) for k, q in ((k, mix.stands(cues[k]["at"], float(r["end"]) if len(mine) == 1 else None)) for k in mine) if q]
-        taken |= set(mine)
+        own = [(k, c) for k, c in enumerate(cues) if c.get("name") == names.get(r["id"])]
+        # a sound with a run-up: does the row stand where it begins, or where it touches? Its nearest cue says it (as cuecheck.py takes it)
+        near = min((c for _, c in own), key=lambda c: abs(V.off(r, c)), default={})
+        second = "contact" if abs(near.get("contact", 1e9) - float(r["start"])) < abs(near.get("at", 0) - float(r["start"])) else "at"
+        at = {k: c.get(second, c["at"]) for k, c in own if a <= c.get(second, c["at"]) <= b}         # {its cue: the second it is measured at}
+        got = [(k, q) for k, q in ((k, mix.stands(t, float(r["end"]) if len(at) == 1 else None)) for k, t in at.items()) if q]
+        taken |= set(at)
         if not got:
             out.append({"row": r["id"], "name": names.get(r["id"]), "t": float(r["start"]), "hits": 0, "word": "no cue", "what": r["what"]})
             continue
         k, best = max(got, key=lambda x: (x[1]["phone"], x[1]["phone_band"]))
         guess = {} if names[r["id"]] in {*said.get(r["id"], ()), *re.findall(r"`(\w+)", r["what"])} else {"guess": True}
-        out.append({"row": r["id"], "name": cues[k].get("name"), "t": cues[k]["at"], "hits": len(got), "all": sorted(cues[i]["at"] for i, _ in got), "end": float(r["end"]), **best, "word": HL.word(best), "what": r["what"], **guess})
+        begins = {} if at[k] == cues[k]["at"] else {"begins": min((at[i], cues[i]["at"]) for i, _ in got)[1]}
+        out.append({"row": r["id"], "name": cues[k].get("name"), "t": at[k], "hits": len(got), "all": sorted(at[i] for i, _ in got), "end": float(r["end"]), **begins, **best, "word": HL.word(best), "what": r["what"], **guess})
     more = []
     for k, c in enumerate(cues):
         q = mix.stands(c["at"]) if k not in taken and c.get("name") not in bed_names else None
@@ -205,7 +210,7 @@ def by_itself(pdir, rows, more):
     hits = [q for q in rows if q.get("hits")]
     for q in hits:
         mine = lines.get(q["row"]) or set()
-        items.append({"id": q["row"], "name": q["name"], "hits": q["all"], "end": q["end"], "lines": sorted(mine) or None, **({"inside": True} if q.get("inside") else {}),
+        items.append({"id": q["row"], "name": q["name"], "hits": q["all"], "end": q["end"], "lines": sorted(mine) or None, **({"inside": True} if q.get("inside") else {}), **({"begins": q["begins"]} if "begins" in q else {}),
                       "others": sorted({o["name"] for o in hits if o["name"] != q["name"] and (lines.get(o["row"]) or set()) & mine})})
     items += [{"id": f"+{q['name']} {q['t']}", "name": q["name"], "hits": [q["t"]], "end": q["t"], "lines": None} for q in more]
     items.sort(key=lambda q: q["id"])                                                      # the same question for the sound as it was laid and as it is finished

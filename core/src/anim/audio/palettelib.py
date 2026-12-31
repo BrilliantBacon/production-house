@@ -24,9 +24,9 @@ A palette that is older than this file keeps its own copy of these parts, unchan
 """
 import zlib
 
-import numpy as np
+from sfxlib import SR, Mix, _t, band, env, lowp  # noqa: F401  (a palette takes its tools from here; and it sees to the right Python before numpy)
 
-from sfxlib import SR, Mix, _t, band, env, lowp  # noqa: F401  (a palette takes its tools from here)
+import numpy as np  # noqa: E402
 
 
 def _norm(x):
@@ -124,17 +124,17 @@ class PaletteBase:
         end wraps round (a piece's loop point flows)."""
         m = self.m
         if pan_to is not None:
-            n = len(sig)
-            for i in range(parts):
+            n, first = len(sig), int(round(at * SR))
+            for i in range(parts):         # (counted in samples from the first one: each part begins where the one before it ends)
                 a, b = i * n // parts, (i + 1) * n // parts
-                self.put(sig[a:b], at + a / SR, gain, pan + (pan_to - pan) * (i + .5) / parts)
+                self.put(sig[a:b], (first + a) / SR, gain, pan + (pan_to - pan) * (i + .5) / parts)
             return
         i0 = int(round(at * SR))
         if self.loop and i0 >= m.n:
             i0 %= m.n                      # a start past the end wraps round too
         if i0 < 0:
             if self.loop:
-                self.put(sig[:-i0], m.dur + at, gain, pan)
+                self.put(sig[:-i0], (m.n + i0) / SR, gain, pan)          # (counted from the last sample: a loop may end between two)
             sig, i0 = sig[-i0:], 0
         head = sig[: max(0, m.n - i0)]
         m.place(head, i0 / SR, gain, pan)

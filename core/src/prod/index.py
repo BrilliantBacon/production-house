@@ -11,7 +11,7 @@ One row per episode folder content/<series_id>/<episode_id>/, sorted by episode 
 - status, title, logline, punchline, seed: the episode.md header;
 - tags: the first approved storyboard: hook:<…> gag:<…> topic:<…> end:<…> gags:<a+b>;
 - storyboards: the approved storyboard IDs (the review's verdict is "approved"), joined with +;
-- pieces: every piece with its status, e.g. <code>-s01e001-short-v1 (approved), joined with +.
+- pieces: every piece with its status, e.g. <code>-s01e001-short-v1 (approved), joined with +; a finished one that was sent back says so.
 Only that table changes; the rest of the file stays as it is. The files win over the old table.
 """
 import sys
@@ -26,6 +26,7 @@ from pathlib import Path                 # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))        # the libraries both modules share
+import outputlib as OUT                  # noqa: E402
 import prodlib as P                      # noqa: E402
 
 COLUMNS = ["episode", "status", "title", "logline", "punchline", "seed", "tags", "storyboards", "pieces"]
@@ -88,7 +89,7 @@ def build_rows(series_id, rep):
             ph, problem = P.read_header(pd / "piece.md")
             if problem:
                 rep.warn("piece", pd.name, problem)
-            pieces.append(f"{pd.name} ({(ph or {}).get('status') or '?'})")
+            pieces.append(f"{pd.name} ({'sent back' if OUT.taken_back(pd, ph or {}) else (ph or {}).get('status') or '?'})")
         row = [d.name, eh.get("status"), eh.get("title"), eh.get("logline"), eh.get("punchline"), eh.get("seed"),
                tags, "+".join(p.name[:-3] for _, _, p in approved), "+".join(pieces)]
         rows.append([cell(v, rep, d.name) for v in row])

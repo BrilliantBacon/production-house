@@ -41,7 +41,9 @@
 
   // the words of an argument
   const texts = x => Object.entries(x).filter(([k, v]) => typeof v === 'string' && k !== 'key').map(([k, v]) => `${k}: '${v}'`);
-  const shown = v => typeof v === 'function' ? 'a function' : typeof v === 'number' ? String(+v.toFixed(3)) : v === undefined ? 'undefined' : JSON.stringify(v, (_, q) => typeof q === 'number' ? +q.toFixed(3) : typeof q === 'function' ? 'a function' : q);
+  const brief = (_, q) => typeof q === 'number' ? +q.toFixed(3) : typeof q === 'function' ? 'a function' : q;
+  const written = v => { try { return JSON.stringify(v, brief); } catch { return 'a thing (it holds itself)'; } };      // (the state of a room that knows its own parts, and they it)
+  const shown = v => typeof v === 'function' ? 'a function' : typeof v === 'number' ? String(+v.toFixed(3)) : v === undefined ? 'undefined' : written(v);
   function walk(x, way, others, out, deep) {
     if (given.has(x)) return;
     if (Array.isArray(x)) { if (x.length <= LONG) for (const v of x) if (v && typeof v === 'object') walk(v, way + '[]', others, out, deep + 1); return; }

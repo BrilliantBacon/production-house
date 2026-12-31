@@ -12,6 +12,8 @@ usage, anywhere in the house:
                                             series, nothing private stands in what the house shares, and every project (or this one) is whole
     python3 src/house.py new <code> --name "<the series' name>"      make a new project (the first step of plan/operating-new-series.md)
     python3 src/house.py links [<code>]     make the links a project lacks (every project's, without a code)
+    python3 src/house.py python [--with <a Python>]      make the house's own Python (core/.venv), with the libraries of core/requirements.txt: once on
+                                            each computer, and when that list was changed. Is it as the list asks already, nothing is done
 usage, in the core, at the end of an update (the house's start page, "Update the core"):
     python3 src/house.py release --note "<what changed>" --stopped    a new version: every test, the old pictures of every project, then
                                             the number, the list of hashes, the start page at the top of the house, a commit and a tag
@@ -28,6 +30,9 @@ usage, in the core, at the end of an update (the house's start page, "Update the
   are not drawn again when the engine, the programs that draw, its kit and its list of pictures are the very files they were drawn with last
   (projects/pictures.json, of this computer only: when it is gone they are drawn again).
 - links also puts the agent roles where Claude looks for them, at the top of the house (.claude/agents): once on each computer, for no git holds that link.
+- python: every program of the house then runs on it by itself, whatever Python the command names (src/common/ownpython.py). It is made from the Python
+  that runs this command, or from the one that --with names (3.12 or newer); made again later, it stays with that one. The old one is kept until the new one works. It
+  takes the two libraries from PyPI, so it needs the internet.
 - Tests (src/tests/runall.py) are run by release where the core has some. A core without them goes by the old pictures alone, and release says so; one
   whose git knows them gets no version while they are gone.
 
@@ -53,6 +58,7 @@ from concurrent.futures import ThreadPoolExecutor        # noqa: E402
 from pathlib import Path                 # noqa: E402
 
 sys.path.append(str(Path(__file__).resolve().parent / "common"))
+import ownpython as OP                   # noqa: E402
 import projectlib as PL                  # noqa: E402
 import privatelib as V                   # noqa: E402
 
@@ -118,6 +124,7 @@ def cmd_links(a):
         return fail(f"no project {a.code!r} in {PL.house() / PL.PROJECTS} (python3 src/house.py list)")
     errors = 0
     print(roles())
+    print(own_python())
     for code, dest in got.items():
         if a.code in (None, code):
             try:
@@ -152,10 +159,11 @@ def check_project(dest):
 
 
 def open_faults(dest):
-    """How many faults of the core a project has written down that nobody has mended yet (its page plan/core-bugs.md)."""
+    """How many faults of the core a project has written down that nobody has mended yet (its page plan/core-bugs.md): every row that is neither
+    "mended" nor "no fault", in whatever words its state says so."""
     page = Path(dest) / "plan/core-bugs.md"
     rows = [l.strip().strip("|").split("|") for l in page.read_text(encoding="utf-8", errors="replace").splitlines() if l.startswith("|")] if page.is_file() else []
-    return sum(1 for r in rows if r[-1].strip().lower().startswith("open"))
+    return sum(1 for r in rows if r[0].strip().isdigit() and not r[-1].strip(" `*").lower().startswith(("mended", "no fault")))
 
 
 def top_pages():
@@ -226,6 +234,60 @@ def cmd_list(a):
         if f.is_dir() and not (f / PL.SERIES_FILE).is_file():
             print(f"      {f}: no project (no {PL.SERIES_FILE})")
     print(json.dumps({"errors": 0, "core": ver.get("version"), "projects": rows}, ensure_ascii=False))
+    return 0
+
+
+# ---------------------------------------------------------------- the house's own Python
+def own_python():
+    """One line: the house's own Python, and whether it is as core/requirements.txt asks."""
+    if not Path(OP.PYTHON).is_file():
+        return f"NOTE the house has no Python of its own yet: it runs on the one that is called, and that one needs {', '.join(OP.wanted())} ({OP.MAKE})"
+    what, said = OP.state(OP.PYTHON)
+    return f"OK the house's own Python: {said}" if what == "as listed" else f"NOTE the house's own Python is not as its list asks: {said}. Make it anew: {OP.MAKE}"
+
+
+def cmd_python(a):
+    """The new one is made at its place (what lies in such a folder knows its own path), while the old one waits beside it: it comes back when the new one fails."""
+    at, aside = Path(OP.FOLDER), Path(OP.FOLDER + "-before")
+    base = shutil.which(a.of) if a.of else getattr(sys, "_base_executable", None) or sys.executable       # (inside the house's own Python: the one it was made from)
+    if not base:
+        return fail(f"{a.of}: no such Python")
+    if not a.of and Path(OP.PYTHON).is_file():
+        what, said = OP.state(OP.PYTHON)
+        if what == "as listed":
+            print(f"OK python {at}: {said}, as {Path(OP.LIST).name} asks")
+            print(json.dumps({"errors": 0, "python": OP.PYTHON, "made": False}))
+            return 0
+    if aside.exists():
+        shutil.rmtree(aside)
+    if at.exists():
+        at.rename(aside)
+    why = stopped = "it was stopped"
+    try:
+        for what, cmd in (("it cannot be made", [base, "-m", "venv", str(at)]),
+                          ("its libraries cannot be fetched", [OP.PYTHON, "-m", "pip", "install", "--quiet", "--no-input", "--disable-pip-version-check",
+                                                               "--only-binary", ":all:", "-r", OP.LIST]),
+                          ("its libraries do not start", [OP.PYTHON, "-c", "import numpy, scipy.signal, scipy.ndimage"])):
+            why = stopped                                 # (until this step has ended well: one that is stopped in it is no success of the one before)
+            r = subprocess.run(cmd, capture_output=True, text=True)
+            why = None if r.returncode == 0 else f"{what} ({' '.join(map(str, cmd[:4]))} …): " + " ".join((r.stderr.strip() or r.stdout.strip() or "no answer").split())[-600:]
+            if why:
+                break
+        if not why:
+            why = stopped
+            what, said = OP.state(OP.PYTHON)
+            why = None if what == "as listed" else f"it is not as the list asks: {said}"
+    finally:
+        if why:                                           # (stopped by hand, too)
+            shutil.rmtree(at, ignore_errors=True)
+            if aside.exists():
+                aside.rename(at)
+        elif aside.exists():
+            shutil.rmtree(aside)
+    if why:
+        return fail(f"no new Python for the house: {why}" + (". The one of before is back in its place" if at.exists() else ""))
+    print(f"MADE python {at}: {said}   [from {base}]. Every program of the house runs on it from now on; the commands stay python3 src/…")
+    print(json.dumps({"errors": 0, "python": OP.PYTHON, "made": True}))
     return 0
 
 
@@ -361,6 +423,8 @@ def main(argv=None, root=None):
     v = sub.add_parser("verify")
     v.add_argument("code", nargs="?")
     sub.add_parser("list")
+    y = sub.add_parser("python")
+    y.add_argument("--with", dest="of", metavar="<a Python>", help="make it from this Python (3.12 or newer), in the place of the one that runs this command")
     r = sub.add_parser("release")
     r.add_argument("--note", required=True, help="one line: what changed")
     r.add_argument("--stopped", action="store_true", help="the owner was asked, and has stopped every other Claude")
@@ -369,7 +433,7 @@ def main(argv=None, root=None):
     a = ap.parse_args(argv)
     root = Path(root) if root else PL.here()
     try:
-        return {"new": cmd_new, "links": cmd_links, "verify": lambda x: cmd_verify(x, root), "list": cmd_list, "release": cmd_release}[a.cmd](a)
+        return {"new": cmd_new, "links": cmd_links, "verify": lambda x: cmd_verify(x, root), "list": cmd_list, "python": cmd_python, "release": cmd_release}[a.cmd](a)
     except PL.ProjectError as e:
         return fail(str(e))
 

@@ -54,14 +54,13 @@
 //     --info prints the settings, the GPU and every script the page loaded (alone, with no piece and no brand: the engine's own page).
 //   Other flags: --audio=<file> (muxed into --clip/--encode; non-commercial sound is refused, as in finish.sh),
 //     --chrome=<path to Chrome/Chromium>, --soft-gl, --gpu-angle=….
-import puppeteer from 'puppeteer-core';
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync, existsSync, statSync, renameSync, readdirSync, readFileSync, unlinkSync, realpathSync } from 'node:fs';
 import { dirname, resolve, join, relative, basename, isAbsolute, sep } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 import { createHash } from 'node:crypto';
-import { whileWaited } from './waited.mjs';
+import { openBrowser, closeBrowsers } from './browser.mjs';
 
 const args = Object.fromEntries(process.argv.slice(2).map(a => { const [k, ...v] = a.replace(/^--/, '').split('='); return [k, v.length ? v.join('=') : true]; }));
 const die = m => { console.error('render.mjs: ' + m); process.exit(1); };
@@ -192,13 +191,9 @@ const gpu = args['soft-gl'] ? ['--use-angle=swiftshader', '--enable-unsafe-swift
   : process.platform === 'win32' ? ['--use-angle=d3d11'] : process.platform === 'darwin' ? ['--use-angle=metal'] : ['--use-gl=angle'];
 // Ubuntu 23.10+ blocks Chrome's user-namespace sandbox; headless rendering of local files doesn't need it.
 const sandbox = process.platform === 'linux' ? ['--no-sandbox'] : [];
-const launch = () => puppeteer.launch({
-  executablePath: CHROME, headless: true, protocolTimeout: 0,
-  args: [...sandbox, '--allow-file-access-from-files', '--ignore-gpu-blocklist', ...gpu, '--enable-gpu-rasterization', '--window-size=1920,1080', '--disable-renderer-backgrounding', '--disable-background-timer-throttling']
-});
+// How a browser is started and how it ends: browser.mjs. Whoever leaves this program closes them first (closeBrowsers).
+const launch = () => openBrowser(CHROME, [...sandbox, '--allow-file-access-from-files', '--ignore-gpu-blocklist', ...gpu, '--enable-gpu-rasterization', '--window-size=1920,1080', '--disable-renderer-backgrounding', '--disable-background-timer-throttling']);
 const browser = await launch(), browsers = [browser];         // (a film is drawn by several: --frames)
-const closeAll = () => Promise.all(browsers.map(b => b.close().catch(() => { })));
-whileWaited(closeAll);                               // a render nobody waits for ends by itself (waited.mjs)
 // ---------- an error of the page: its own words, the drawing file and the line ----------
 // A rig file or a scene that fails stops the render. The first line printed is the error itself, with the place in the
 // drawing files; then the frame it was drawing and the way there. (An error that rose when a rig file drew used to come
@@ -220,7 +215,7 @@ async function stop(errors) {                        // errors: [{ message, stac
     if (e.t != null) console.error(`  while it drew the frame at ${+(+e.t).toFixed(3)} s`);
     for (const p of way.slice(0, ours.length ? way.lastIndexOf(ours[ours.length - 1]) + 1 : way.length).slice(0, 8)) console.error(`  ${p.file}, line ${p.line}${p.fn ? `, in ${p.fn}` : ''}`);
   }
-  await closeAll(); process.exit(1);
+  await closeBrowsers(); process.exit(1);
 }
 // run fn in the page with these arguments; an error in there stops the render with its own words
 async function inPage(page, fn, ...a) {
@@ -249,6 +244,9 @@ async function timesOf(page, flag) {
   }
   return out;
 }
+// a stretch of seconds, as the pictures of the film it stands for: the first one, and how many. From the picture nearest to its beginning up to the one
+// nearest to its end, that one not (--frames, --png and --clip: what they draw are pictures of the film, never something between two of them)
+const picturesOf = (a, b) => { const first = Math.round(a * fps); return [first, Math.round(b * fps) - first]; };
 const PRINTS_JS = () => readFileSync(join(HERE, 'src', 'prints.js'), 'utf8');
 const PAINTS = ['sheet', 'strip', 'stills', 'png', 'frames', 'clip', 'probe', 'light', 'see'], SOFTWARE = /swiftshader|llvmpipe|softpipe|software|basic render/i;
 async function openPage(tag = '', from = browser, first = null, more = 2) {
@@ -281,9 +279,9 @@ async function openPage(tag = '', from = browser, first = null, more = 2) {
   open = true;
   if (args.loop) {
     const ok = await page.evaluate(name => { if (!LOOPS[name]) return false; window.LOOP = LOOPS[name]; return true; }, args.loop);
-    if (!ok) { console.error(`render.mjs: no loop named "${args.loop}"`); await browser.close(); process.exit(1); }
+    if (!ok) { console.error(`render.mjs: no loop named "${args.loop}"`); await closeBrowsers(); process.exit(1); }
   } else if (!args.info && !args.eval && await page.evaluate(() => SHOTS.length === 0)) {
-    console.error('render.mjs: the scene registered no shots (does it end with shots([...])?)'); await browser.close(); process.exit(1);
+    console.error('render.mjs: the scene registered no shots (does it end with shots([...])?)'); await closeBrowsers(); process.exit(1);
   }
   return page;
 }
@@ -468,7 +466,7 @@ if (args.info) {
   // "fast": who goes 30 px or more from one picture to the next: [picture, actor or named part, px, box, px one picture earlier]; "hands": a thing that is drawn by
   // another hand, and elsewhere, from one picture to the next; "strips": a figure of which only a strip is in the picture, at its side;
   // "pairs": who is in the last picture before each cut and in the first one after it; --touch=<seconds>: "touch": who is where in the first
-  // picture that shows each of these moments.
+  // picture that shows each of these moments (they are written down with three decimals: one may stand half a thousandth after its picture).
   // src/prod/filmcheck.py runs this, looks for each place in the film's own pictures, and says it in words.
   const code = readFileSync(join(HERE, 'src', 'shapes.js'), 'utf8'), measured = async tag => { const page = await openPage(tag); await page.evaluate(code); await page.evaluate(p => { SH.places = p; }, args.places ? String(args.places).split(',') : null); return page; };
   const first = await measured('#0'), len = await lengthOf(first), [a, b] = args.pops === true ? [0, len] : span(args.pops), hero = args.hero ? String(args.hero) : null;
@@ -477,7 +475,7 @@ if (args.info) {
   // a part begins two pictures before the part before it ends (what a picture shows is told by the two around it), never across a cut
   edges.slice(1).forEach((to, i) => { for (let n = edges[i]; n < to - 1 || n === edges[i]; n += 32) parts.push([n, Math.min(to, n + 34), n === edges[i] ? 0 : n + 1, n + 33, edges[i]]); });
   const pops = [], moves = new Map(), cams = new Map(), live = new Map(), fast = new Map(), hands = new Map(), strips = new Map(), sides = cuts.filter(n => n > lo && n < end), pairs = [], touch = []; let next = 0, side = 0, met = 0;
-  const contacts = [...new Set((args.touch ? String(args.touch).split(',') : []).map(t => shot(+t)))].filter(n => n > lo && n < end);
+  const contacts = [...new Set((args.touch ? String(args.touch).split(',') : []).map(t => shot(+t - .0005)))].filter(n => n > lo && n < end);
   const pages = [first, ...await Promise.all(Array.from({ length: Math.min(+(args.workers || 12), parts.length) - 1 }, (_, i) => measured('#' + (i + 1))))];
   await Promise.all(pages.map(async page => {
     while (next < parts.length) {
@@ -585,12 +583,12 @@ if (args.info) {
 } else if (args.png) {
   // PNG sequence (for GIFs): a loop's full cycle (frame n equals frame 0, so it isn't rendered), or --range=a:b.
   const probe = await openPage(), len = await lengthOf(probe); await probe.close();
-  const [a, b] = args.range ? span(args.range) : [0, len], n = Math.round((b - a) * fps);
+  const [first, n] = picturesOf(...(args.range ? span(args.range) : [0, len]));
   const out = renderOut(args.loop ? 'loop_' + args.loop : 'png'), workers = +(args.workers || 3); mkdirSync(out, { recursive: true });
   let next = 0; const start = Date.now();
   await Promise.all(Array.from({ length: workers }, async (_, w) => {
     const page = await openPage('#' + w);
-    while (next < n) { const i = next++; writeFileSync(`${out}/f${String(i).padStart(4, '0')}.png`, await frameOf(page, a + i / fps, 'image/png')); }
+    while (next < n) { const i = next++; writeFileSync(`${out}/f${String(i).padStart(4, '0')}.png`, await frameOf(page, (first + i) / fps, 'image/png')); }
   }));
   console.log(`${n} frames → ${out}  (${((Date.now() - start) / n).toFixed(0)} ms/frame)`);
 } else if (args.frames) {
@@ -602,7 +600,7 @@ if (args.info) {
   const [a, b] = args.range ? span(args.range) : [0, len], workers = +(args.workers || 4);
   mkdirSync(FRAMES_DIR, { recursive: true });
   const stampFile = join(FRAMES_DIR, '.stamp'), old = existsSync(stampFile) ? readFileSync(stampFile, 'utf8').trim() : null;
-  const files = () => readdirSync(FRAMES_DIR).filter(f => /^f\d+\.jpg(\.tmp)?$/.test(f)), stale = files(), printsFile = join(FRAMES_DIR, '.prints'), total = Math.ceil(len * fps);
+  const files = () => readdirSync(FRAMES_DIR).filter(f => /^f\d+\.jpg(\.tmp)?$/.test(f)), stale = files(), printsFile = join(FRAMES_DIR, '.prints'), total = Math.round(len * fps);
   const told = (() => { try { const q = JSON.parse(readFileSync(printsFile, 'utf8')); return q.ground === ground ? q.at : null; } catch { return null; } })();
   const keep = at => writeFileSync(printsFile, JSON.stringify({ ground, at }) + '\n');
   let numbers = old === stamp ? told : null;                    // the pictures' numbers under this source, as far as they are known
@@ -622,7 +620,7 @@ if (args.info) {
     if (numbers) keep(numbers); else if (existsSync(printsFile)) unlinkSync(printsFile);
   }
   writeFileSync(stampFile, stamp + '\n');
-  const first = Math.round(a * fps), last = Math.min(Math.ceil(len * fps) - 1, Math.round(b * fps) - 1);
+  const [first, n] = picturesOf(a, b), last = Math.min(total, first + n) - 1;
   const todo = []; for (let i = first; i <= last; i++) { const f = frameFile(i); if (!existsSync(f) || statSync(f).size < 1000) todo.push(i); }
   console.log(`${todo.length} frames to render (${last - first + 1 - todo.length} already done), ${workers} workers → ${FRAMES_DIR}`);
   // All pages of one browser share one process that speaks to the card, and that process is what a film waits for: so a film is drawn by
@@ -661,17 +659,17 @@ if (args.info) {
   const again = await openPage(); if (await sourceStamp(again) !== stamp && existsSync(printsFile)) { unlinkSync(printsFile); console.log('a file of the scene or the rig was changed while the film was drawn: its numbers are thrown away'); }
 } else if (args.clip) {
   const page = await openPage(), len = await lengthOf(page);
-  const [a, b] = args.range ? span(args.range) : typeof args.clip === 'string' ? span(args.clip) : [0, len];
+  const [first, n] = picturesOf(...(args.range ? span(args.range) : typeof args.clip === 'string' ? span(args.clip) : [0, len]));
   const audio = args.audio || await page.evaluate(() => PROJECT.audio || '');
-  if (audio && ncSound(audio)) { console.error(`render.mjs: audio ${audio}: refused: non-commercial sound never goes in a piece (components/rules.md F8; maker check M12)`); await browser.close(); process.exit(1); }
+  if (audio && ncSound(audio)) { console.error(`render.mjs: audio ${audio}: refused: non-commercial sound never goes in a piece (components/rules.md F8; maker check M12)`); await closeBrowsers(); process.exit(1); }
   const out = renderOut('clip.mp4'); mkdirSync(dirname(out), { recursive: true });
   const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(fps), '-c:v', 'mjpeg', '-i', '-',
-    ...(audio ? ['-ss', String(a), '-t', String(b - a), '-i', audio, '-map', '0:v', '-map', '1:a', '-c:a', 'aac', '-b:a', '192k', '-shortest'] : []),
+    ...(audio ? ['-ss', String(first / fps), '-t', String(n / fps), '-i', audio, '-map', '0:v', '-map', '1:a', '-c:a', 'aac', '-b:a', '192k', '-shortest'] : []),
     '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', out],
     { stdio: ['pipe', 'inherit', 'inherit'] });
-  const n = Math.round((b - a) * fps), start = Date.now();
+  const start = Date.now();
   for (let i = 0; i < n; i++) {
-    const buf = await frameOf(page, a + i / fps, 'image/jpeg', .93);
+    const buf = await frameOf(page, (first + i) / fps, 'image/jpeg', .93);
     if (!ff.stdin.write(buf)) await new Promise(r => ff.stdin.once('drain', r));
     if (i % 24 === 0 || i === n - 1) console.log(`frame ${i + 1}/${n}  ${((Date.now() - start) / (i + 1)).toFixed(0)} ms/frame`);
   }
@@ -681,4 +679,4 @@ if (args.info) {
   console.log('nothing to do: see the usage notes at the top of render.mjs');
 }
 if (args.loop && !PIECE && !args.canvas && (args.stills || args.sheet)) console.log('note: a loop says no canvas of its own: it was drawn upright, 1080x1920; a loop of a wide film needs --canvas=1920x1080');
-await closeAll();
+await closeBrowsers();

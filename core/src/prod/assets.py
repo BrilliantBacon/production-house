@@ -419,7 +419,7 @@ def built_wrong(rows_, order, oh, script=None):
 def read_framings(report):
     """The JSON of a build report's "Framings" section ({} when the report has none). Raises ValueError when the block
     is there and is not usable: a framing gives its camera, where the face and the head sit (two numbers each), and the
-    face's third in a word that a storyboard's shot may say."""
+    face's third in a word that a storyboard's shot may say. One in which he is not seen gives its camera and "face_third": null."""
     body = P.section(Path(report).read_text(encoding="utf-8"), "Framings")
     m = re.search(r"```json[ \t]*\n(.*?)\n```", body or "", re.S)
     if not m:
@@ -433,10 +433,11 @@ def read_framings(report):
         raise ValueError(f'the "Framings" block has {", ".join(bad)}: it may hold {", ".join(FRAMING_KEYS)}')
     for table in ("framings", "framings_16x9"):
         for name, f in (got.get(table) or {}).items():
-            for key in ("face_y", "head_y"):
+            for key in ("face_y", "head_y") if not P.no_face(f) else ():
                 band = (f or {}).get(key) if isinstance(f, dict) else None
                 if not (isinstance(band, list) and len(band) == 2 and all(isinstance(v, (int, float)) for v in band) and band[0] < band[1]):
-                    raise ValueError(f'"Framings": {table}.{name}.{key} is [top, bottom] in pixels of the canvas')
+                    raise ValueError(f'"Framings": {table}.{name}.{key} is [top, bottom] in pixels of the canvas (a framing in which he is not seen gives '
+                                     f'neither, and says "face_third": null)')
             if not isinstance(f.get("camera"), dict):
                 raise ValueError(f'"Framings": {table}.{name} gives no camera')
             third = f.get("face_third")

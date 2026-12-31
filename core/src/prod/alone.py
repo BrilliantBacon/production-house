@@ -18,6 +18,7 @@ asked: {"script": sound.py, "sound": the folder of the palette, "audio": the fol
    lines   the statements that lay the row's sound (null: those that laid the cue `name` at its first hit)
    others  cues of these names are another row's, though the same statement lays them
    "inside": true   no sound begins at its second: a longer one changes there (the waterfall gets louder)
+   "begins"         the second its first hit's cue begins, when that is not the hit's own: a sound with a run-up is measured where it touches
 answer: {"items": {id: {"phone", "phone_band", "hz", "flat", "flat_band", "at", "ends", "under"} or null}, "seconds": n}
    of the hit that is heard best. ends: true when the sound does not begin there but breaks off: it is measured before it goes.
    change (of an item "inside"): how many dB louder or softer its sound gets there, by itself, on a phone.
@@ -34,9 +35,10 @@ import runpy                             # noqa: E402
 import time                              # noqa: E402
 from pathlib import Path                 # noqa: E402
 
-import numpy as np                       # noqa: E402
-
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))        # the libraries both modules share
+import ownpython                         # noqa: E402,F401  (first: the house's own Python, which has numpy)
+import numpy as np                       # noqa: E402
 import hearlib as HL                     # noqa: E402
 
 ROOM_DB = 30.0                           # a room that is not quite still lies this far under what the film sounds like on the whole
@@ -62,12 +64,12 @@ class Take:
     def run(self, sound, audio):
         sys.path[:0] = [str(audio), str(sound)]
         S = importlib.import_module("sfxlib")
-        take, was, rate = self, S.Mix.place, S.SR
+        take, was = self, S.Mix.place
 
         def place(mix, sig, at, gain=1.0, pan=0.0):
-            i = int(at * rate)
-            if 0 <= i < mix.n:
-                s, th = np.asarray(sig[: mix.n - i], np.float32) * gain, (pan + 1) * np.pi / 4
+            i, s = mix.heard(sig, at)
+            if len(s):
+                s, th = np.asarray(s, np.float32) * gain, (pan + 1) * np.pi / 4
                 take.parts.append((i, np.stack([s * np.cos(th), s * np.sin(th)], 1).astype(np.float32), take.lines(), len(take.cues) - 1))
             return was(mix, sig, at, gain, pan)
 
@@ -94,7 +96,7 @@ class Take:
         runpy.run_path(self.script, run_name="__main__")
         if self.done is None:
             raise ValueError("the script wrote no sound")
-        self.rate = rate
+        self.rate = S.SR
         return self
 
 
@@ -116,7 +118,8 @@ def asked(take, item):
     if item.get("lines"):
         lines, others = set(item["lines"]), set(item.get("others") or ())
         return [p for p in take.parts if lines & set(p[2]) and (p[3] < 0 or names[p[3]] not in others)]
-    near = [(abs(at - item["hits"][0]), lines) for name, at, lines in take.cues if name == item["name"] and at <= item["hits"][0] + .3]
+    first = item.get("begins", item["hits"][0])
+    near = [(abs(at - first), lines) for name, at, lines in take.cues if name == item["name"] and at <= first + .3]
     if not near:
         return []
     lines = min(near)[1]

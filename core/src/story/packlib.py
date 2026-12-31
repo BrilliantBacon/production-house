@@ -181,16 +181,6 @@ def one_of(names):
 
 
 # ---------- the check of a whole pack ----------
-def shown(value, limit, decimals):
-    """A measured number as a message shows it beside the limit it broke: rounded to `decimals`, or to as many more as
-    it takes to tell the two apart ("20.04 s … at most 20 s", never "20 s … at most 20 s")."""
-    for d in range(decimals, 7):
-        text = f"{value:.{d}f}"
-        if abs(float(text) - limit) > 1e-9:
-            break
-    return text
-
-
 def _at(h, path):
     block = h
     for part in str(path).split("."):
@@ -659,7 +649,7 @@ def beat_rules(rules, rows, pace, rep, ep, hook_by=None):
             most = number(rule["most"])
             for a, b, _, _, i in rows:
                 if b - a > most + 1e-6:
-                    rep.error(check, ep, f"beat {i} is {b - a:.1f} s long: something new at least every {most:g} s")
+                    rep.error(check, ep, f"beat {i} is {P.shown(b - a, most, 1)} s long: something new at least every {most:g} s")
         elif what == "next":
             these, then, most = of(kind), rule["next"], number(rule.get("most"))
             if most is not None and len(these) > most:
@@ -678,8 +668,9 @@ def beat_rules(rules, rows, pace, rep, ep, hook_by=None):
         elif what == "chain":
             thens, share = links.count("then"), number(rule["most_then"])
             if thens > share * len(links) + 1e-6:
+                every = round(1 / share) if share else 0
                 rep.error(check, ep, f"{thens} of {len(links)} links are \"then\": at most "
-                                     + (f"1 in {round(1 / share)}" if share else "none"))
+                                     + ("none" if not share else f"1 in {every}" if abs(every * share - 1) < 1e-9 else f"{100 * share:g}%"))
             if any(x == y == "then" for x, y in zip(links, links[1:])):
                 rep.error(check, ep, "two \"then\" links in a row")
         elif what == "count":
@@ -693,7 +684,7 @@ def beat_rules(rules, rows, pace, rep, ep, hook_by=None):
             lo, hi = span[0], span[1]
             found[f"{kind}_at"] = at
             if not lo - 1e-6 <= at <= hi + 1e-6:
-                rep.error(check, ep, f"the {kind} starts at {at:.0%} of the length: it belongs at {lo:.0%} to {hi:.0%}")
+                rep.error(check, ep, f"the {kind} starts at {P.shown(100 * at, 100 * (lo if at < lo else hi), 0)}% of the length: it belongs at {100 * lo:g}% to {100 * hi:g}%")
         elif what == "before":
             anchor, least = of(rule["anchor"])[0], number(rule["least"])
             n = sum(1 for r in rows if r[2] == kind and r[4] < anchor[4])
@@ -709,7 +700,7 @@ def beat_rules(rules, rows, pace, rep, ep, hook_by=None):
             tail = length - (later[-1] if later else anchor)[1]
             found["tail"] = tail
             if tail > most * length + 1e-6:
-                rep.error(check, ep, f"{tail:.1f} s after {rule['name']} ({tail / length:.0%} of the length): at most {most:.0%}")
+                rep.error(check, ep, f"{tail:.1f} s after {rule['name']} ({P.shown(100 * tail / length, 100 * most, 0)}% of the length): at most {100 * most:g}%")
         elif what == "last":
             if rows[-1][2] != kind:
                 rep.error(check, ep, f"the last beat is the {kind}")
@@ -717,13 +708,13 @@ def beat_rules(rules, rows, pace, rep, ep, hook_by=None):
             name, least, n, per_min = rule["name"], number(rule["least"]), len(_marks(rule, rows)), _speed(rule, rows)
             found[f"{name}s"], found[f"{name}s_per_min"] = P.plural(n, name), per_min
             if per_min < least - 1e-9:
-                rep.error(check, ep, f"{P.plural(n, name)} in {length:g} s ({shown(per_min, least, 1)} a minute): it takes at least {least:g} a minute")
+                rep.error(check, ep, f"{P.plural(n, name)} in {length:g} s ({P.shown(per_min, least, 1)} a minute): it takes at least {least:g} a minute")
         elif what == "gap":
             name, most = rule["name"], number(rule["most"])
             found[f"longest_without_{name}"] = _speed(rule, rows)
             for a, b in _stretches(rule, rows):
                 if b - a > most + 1e-6:
-                    rep.error(check, ep, f"{shown(b - a, most, 0)} s without a {name} (from {a:g} s to {b:g} s): at most {most:g} s")
+                    rep.error(check, ep, f"{P.shown(b - a, most, 0)} s without a {name} (from {a:g} s to {b:g} s): at most {most:g} s")
         elif what == "info":
             try:
                 rep.info(check, ep, rule["say"].format(**found))

@@ -35,7 +35,7 @@
 | The place | one place, the whole season | several places, one after the other; an episode may bring a new one |
 | The end | a loop: the last frame matches frame 0 | **an end screen**: the story ends, then a calm closing shot (§4) |
 | How the video is made | in one scene | **in segments,** one part file each, one after the other by the same film maker, and one run that puts the whole video together (§5, §7) |
-| When the storyboards are written | one director run for the season | **one episode at a time**; the first is the pilot, and the others wait for the owner's review of it (§8) |
+| When the storyboards are written | one director run for the season | **one episode at a time**; the first is the pilot, and the others start when it is finished (§8) |
 | The build | once for the season | **per episode**: the breakdown covers the episodes that are being made (`breakdown.py --episodes`), and an order names the episodes whose storyboards wait for its lot (§8) |
 
 The story is still the movie script's, beat for beat and second for second. A beat that cannot be staged goes back as a script revision request.
@@ -178,7 +178,7 @@ The sound needs the second of every contact, the ground under each foot and the 
 
 ## 8. The pilot first
 - **A long season is made one episode at a time.** `python3 src/prod/breakdown.py <season> --episodes 1` breaks down only the pilot; only its things are built; `sbdraft.py <season> --episodes 1` drafts only its storyboard. The view shows the other episodes as `waits`, and `accept.py` refuses their storyboards.
-- **After the owner's review of the pilot** the breakdown is widened (`--episodes all --force`, or the next number: `--episodes 2 --force` adds episode 2, and the pilot stays in), and the next episodes' things are their own build lots. `sbdraft.py` without `--episodes` drafts the episodes the breakdown covers, and refuses one outside it. An opened season is never made smaller.
+- **When the pilot is finished** the breakdown is widened (`--episodes all --force`, or the next number: `--episodes 2 --force` adds episode 2, and the pilot stays in), and the next episodes' things are their own build lots. `sbdraft.py` without `--episodes` drafts the episodes the breakdown covers, and refuses one outside it. An opened season is never made smaller.
 - **Each episode goes its own way.** A storyboard waits only for what its own episode needs: its staging page (an older storyboard may have none), the things to build or change that it shows (the breakdown's column "Episodes"), and the lots whose orders name it: `"episodes": [2, 3]` in the order's header; without that line every storyboard waits for the lot. The view gives each episode its own next step (`also: episode 3: …`). One film is made after the other (`producer.md` §1c); while one is animated, the next may be staged and built for.
 
 ## 9. Not built yet

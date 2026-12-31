@@ -137,7 +137,7 @@ def main(argv=None, root=P.ROOT):
     shots = [r for r in H.table(sb, "Timing sheet", strict=True) if r["track"] == "shot"]
     if problem or not shots:
         return stop(problem or "the storyboard's timing sheet has no shot")
-    fps, now = float((head or {}).get("fps") or 24), RR.now(pdir, root)
+    fps, now = float((head.get("render") or {}).get("fps") or 24), RR.now(pdir, root)
     code, lines = RL.run_render([f"--piece={pdir.name}", f"--words={pictures(shots, fps, FIRST)}", f"--more={pictures(shots, fps, MORE)}", f"--workers={a.workers}"])
     got = next((json.loads(x[6:]) for x in lines if x.startswith("WORDS ")), None)
     if code or got is None:

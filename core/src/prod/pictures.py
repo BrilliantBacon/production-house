@@ -25,9 +25,13 @@ import functools
 import hashlib
 import struct
 import subprocess
+import sys
 import zlib
+from pathlib import Path
 
-import numpy as np
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))        # the libraries both modules share
+import ownpython                         # noqa: E402,F401  (first: the house's own Python, which has numpy)
+import numpy as np                       # noqa: E402
 
 TILE, MEAN_STEP, MEAN_LIMIT = 60, 0.125, 0.2           # px; the step its numbers are written in; how far off is still the same
 WIDE, SUMS, SUM_STEP, SUM_LIMIT = 2 * TILE, 4, 0.5, 1.2

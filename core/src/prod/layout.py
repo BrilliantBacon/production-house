@@ -20,7 +20,8 @@ The layout: content/<season>/build/<lot>/layout-<storyboard_id>.js (or --file). 
 - what several shots share: small helpers, each a function or a constant with its comment. What belongs to single shots
   stands in a table by their letters ({ F: …, 'C skate': … }): every part gets its own rows. A table whose name ends in EVENTS
   says what touches what in a shot (events.py): his legs are counted from it here, and the parts hand it to the sound;
-- nothing else at the top level: no `let`, and nothing that does something when the file is loaded;
+- nothing else at the top level: no `let`, and nothing that does something when the file is loaded (a constant whose value is such a call goes
+  into no part unless a shot names it: this program says which ones stay behind);
 - its first comment names the loop of the kit that plays it, "played by LOOPS.<name>": a second of that loop is a second of the film,
   and its titles are the shots' letters (--sheets draws it; or say --loop=<name>).
 What is checked: the form; the letters and the seconds against the storyboard; every shot is run at its first and last frame, its
@@ -55,6 +56,7 @@ import events as EV                      # noqa: E402
 import header as H                       # noqa: E402
 import kitlib as K                       # noqa: E402
 import lots as LO                        # noqa: E402
+import outputlib as OUT                  # noqa: E402
 import prodlib as P                      # noqa: E402
 import renderlib as RL                   # noqa: E402
 
@@ -64,6 +66,7 @@ REPORT = "layout.json"                   # in the piece's checks/: which layout 
 ONCE = ("the older lot is retired (assets.py retire; while the new one is built, its order's \"replaces\" says it), or the film's needs list "
         "says on which one it was made, in a line above its table: **The layout:** <lot>")
 WORDS = re.compile(r"[A-Za-z_$][\w$]*")
+PLAIN = set("Array async BigInt Boolean Map Number Object RegExp Set String Symbol catch for function if isNaN parseFloat parseInt structuredClone switch while".split())      # called, they set nothing
 SHOT_ROW = re.compile(r"\[\s*['\"]([A-Z]+\d*)['\"]\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([A-Za-z_$][\w$]*)\s*(?:,\s*([\d.]+)\s*)?\]")
 SAID_OF = re.compile(r"//\s*([A-Z]+\d*)\s+\d")              # a comment that is a shot's own words: // H 11.25–14.75 …
 EVENTS_OF = "Object.keys({0}).map(key => ({{ shot: key.split(' ')[0], of: {0}[key] }}))"          # a layout's table as the entries of the page's EVENTS
@@ -180,6 +183,37 @@ def statements(src):
         i = end
 
 
+def at_once(code):
+    """A blanked piece of a script without the bodies of its functions: what runs when the file is read."""
+    out, i = list(code), 0
+    while i < len(code):
+        m = re.compile(r"=>\s*|\bfunction\b[^{]*").match(code, i)
+        if not m:
+            i += 1
+            continue
+        k, depth, block = m.end(), 0, code[m.end():m.end() + 1] == "{"
+        while k < len(code) and not (depth == 0 and not block and code[k] in ",;)]}"):
+            depth += (code[k] in "([{") - (code[k] in ")]}")
+            k += 1
+            if block and depth == 0:
+                break
+        out[i:k] = " " * (k - i)
+        i = k
+    return "".join(out)
+
+
+def at_commas(code):
+    """A list's parts, cut at the commas that stand in no bracket (const a = f(1, 2), b = 3)."""
+    out, depth = [""], 0
+    for ch in code:
+        depth += (ch in "([{") - (ch in ")]}")
+        if ch == "," and depth == 0:
+            out.append("")
+        else:
+            out[-1] += ch
+    return [x for x in out if WORDS.search(x)]
+
+
 def rows_by_shot(st, shots):
     """[(the row's text with the comment above it, its shot, its code)] of a table whose every key begins with a shot's letter
     ({ F: …, 'C skate': … }), or None: another constant."""
@@ -239,9 +273,9 @@ class Layout:
             if home is not None and home != i:
                 self.all[home]["note"], st["note"] = st["note"] + self.all[home]["note"], []
 
-    def part(self, letters, name=""):
-        """The text of the shots with these letters, and everything of the layout that they use: helpers and tables first, in the
-        file's own order, then the shots, then what they hand to the sound."""
+    def uses(self, letters):
+        """What the shots with these letters are made of: (these shots, their functions, their rows of the divided tables, the tables of events with a row of
+        theirs, and everything of the layout that they use, those included), all but the first as numbers of statements."""
         mine = [s for s in self.shots if s[0] in letters]
         own = [self.where[s[3]] for s in mine]
         rows = {i: [r for r in got if r[1] in letters] for i, got in self.divided.items()}
@@ -255,6 +289,23 @@ class Layout:
                 if k is not None and k not in used and k != self.table:
                     used.add(k)
                     todo.append(k)
+        return mine, own, rows, events, used
+
+    def left_behind(self):
+        """[(name, the function it calls)]: the constants that no shot uses and whose value is a call. The call runs in the layout and in no part: when it
+        sets something (`const FILM = asAFilm([…])`), every shot stands under it here, and none does there."""
+        used, out = self.uses({s[0] for s in self.shots})[-1], []
+        for i, st in enumerate(self.all):
+            if st["kind"] == "const" and i not in used and i != self.table:
+                for one in at_commas(at_once(st["code"])[len("const"):]):
+                    calls = [w for w in re.findall(r"(?<![\w$.])([A-Za-z_$][\w$]*)\s*\(", one.partition("=")[2]) if w not in PLAIN]
+                    out += [(WORDS.search(one).group(), calls[0])] if calls else []
+        return out
+
+    def part(self, letters, name=""):
+        """The text of the shots with these letters, and everything of the layout that they use: helpers and tables first, in the
+        file's own order, then the shots, then what they hand to the sound."""
+        mine, own, rows, events, used = self.uses(letters)
         out = []
         for i, st in enumerate(self.all):
             if i in used and i not in own:
@@ -553,6 +604,10 @@ def main(argv=None, root=P.ROOT):
     if sb is None or not sb.is_file():
         say("ERROR", "layout", f"no {'piece' if pdir else 'storyboard'} {a.id}")
         return done()
+    why = OUT.closed(pdir, piece, root) if piece else None
+    if why:
+        say("ERROR", "layout", why)
+        return done()
     files = [Path(a.file) if Path(a.file).is_absolute() or Path(a.file).is_file() else Path(root) / a.file] if a.file else find(sb_id, root)
     if len(files) != 1 or not files[0].is_file():
         say("ERROR", "layout", f"no layout: content/{K.season_of(sb_id)}/build/<lot>/layout-{sb_id}.js (or --file). A film without one is blocked by its makers (VP14)" if not files or a.file else
@@ -575,6 +630,9 @@ def main(argv=None, root=P.ROOT):
     if not lay.bad:
         for shot, msg in held(lay, sb):
             say("ERROR", shot, msg)
+        for name, call in lay.left_behind():
+            say("WARN", name, f"no shot uses it, and its value is a call: {call}(…). Only what a shot uses goes into its part, so what {call} sets is set in no part. When the shots need it, "
+                              f"let each of them name {name}, or something that each of them uses")
     if n["errors"]:
         return done()
     if a.sheets:

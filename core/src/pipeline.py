@@ -23,8 +23,8 @@ It starts nothing and writes nothing: the producer runs each function, and nobod
 
 The first row is the order (input/<id>.md): every input of both modules. A season or a story made before the
 order page existed has none, and needs none. While a new series is set up, its first input stands above it: who the main
-character is (input/character.md), and the character page that is made from it. The last row is the output (output/<season_id>/): it is there as soon as a film has
-the owner's OK, who writes it by that word (accept.py owner).
+character is (input/character.md), and the character page that is made from it. The last row is the output (output/<season_id>/): it is there as soon as a film is
+finished: its acceptance writes it (accept.py piece), and nothing waits for the owner.
 
 Output: one line per function, `<state> <function> <file> [<note>]`; the last line is JSON:
 {"errors": 0, "id": …, "kind": "story"|"season", "next": "<function>"|null, "states": {"<state>": n, …}}.
@@ -77,24 +77,25 @@ SW_APPROVE, SW_LOCK = "SW10 approve", "SW12 lock_script"
 VP = {"staging": "VP3 approve_staging", "build": "VP8 approve_build", "storyboard": P.SB_APPROVE,
       "blocking": "VP16 approve_blocking", "piece": "VP24 accept_piece"}
 DONE = ("approved", "made", "older", "replaced")
+BEFORE_RECORDS = "an older film, which comes into the output with the owner's OK"        # its season was made before the records (one that is accepted now is finished like every other)
 
 
 def after_the_makers(rows):
-    """The last line when no function's output is missing: where the owner's review stands (VP26), read from the
-    videos' status rows, and what comes after it (VP27)."""
+    """The last line when no function's output is missing: where the films stand and what the owner has said of them so far (VP26; nothing
+    waits for it), read from the films' status rows, and what comes after them (VP27)."""
     notes = [note for _, function, _, note in rows if function == "VP24 accept_piece"]
-    better = sum("has the owner's OK" in n for n in notes)            # a better version beside a film the owner passed: nothing waits
-    waits = sum('"ready_for_owner"' in n for n in notes) - better
-    ok, dropped = sum('"approved"' in n for n in notes) + better, sum('"dropped"' in n for n in notes)
     if not notes:
         return "nothing: every function's output is there"
+    word = 'python3 src/prod/accept.py owner <content_id> OK|FIX|DROP --note "<the owner\'s words>"'
+    waits = sum(BEFORE_RECORDS in n for n in notes)                   # a season made before the records: only an OK brings its films into the output
     if waits:
-        return (f"nothing to make: {waits} of {len(notes)} videos wait for the owner's review (VP26): "
-                f'python3 src/prod/accept.py owner <content_id> OK|FIX|DROP --note "<the owner\'s words>"')
-    return (f"nothing to make: the owner has answered every video ({ok} OK" + (f", {dropped} dropped" if dropped else "")
-            + (f"; a better version stands beside {better} of them" if better else "")
-            + "). What is left is VP27: the season's lessons (plan/lessons-production.md) and the open tool limits "
-              "(python3 src/prod/toollimit.py list --state open)")
+        return f"nothing to make: {waits} of {len(notes)} films were made before a film was accepted by record, and come into the output with the owner's OK (VP26): {word}"
+    ok, dropped = sum('"approved"' in n for n in notes), sum('"dropped"' in n for n in notes)
+    still = len(notes) - ok - dropped
+    said = ", ".join(x for x in (f"{ok} with the owner's OK" if ok else "", f"{still} without a word of the owner yet" if still else "", f"{dropped} dropped" if dropped else "") if x)
+    return (f"nothing to make: every film is finished ({said}), and the owner watches them in the output, whenever they like: nothing waits for it. What they say of a "
+            f"film goes in by {word} (VP26). What is left is VP27: the season's lessons (plan/lessons-production.md) and the open tool limits "
+            "(python3 src/prod/toollimit.py list --state open)")
 
 
 class View:
@@ -580,9 +581,9 @@ def production_view(v, season_id, script):
         v.at = no
         ep_id = f"{season_id}e{no:03d}"
         ep_dir = cdir / ep_id
-        passed = owner_passed(ep_dir)
-        if passed and not older:                    # nothing is asked of it until a new version of it is opened
-            done_rows(v, passed, script)
+        there = OUT.films_of(ep_dir, v.root)
+        if all_finished(there) and not older:       # nothing is asked of it until a new version of it is opened
+            done_rows(v, there, script)
             continue
         sbs = [p for _, _, p in P.storyboards_in(ep_dir)]
         if not sbs and scope is not None and no not in scope:      # a pilot first: this episode is not broken down yet
@@ -594,127 +595,8 @@ def production_view(v, season_id, script):
                   f"python3 src/prod/sbdraft.py {season_id} --episodes {no}; then the director fills the storyboard ({doc}a)" if alone else
                   f"python3 src/prod/sbdraft.py {season_id}; then the director fills the storyboards ({doc}a)")
             continue
-        sb = sbs[-1]
-        sh, _ = P.read_header(sb)
-        stale = of_revision(sh, rev, need=not older)
-        if stale and (sh or {}).get("script_revision"):       # an episode the newer revisions did not change still holds
-            changed = SL.changed_since(script, sh["script_revision"], no)
-            outside = SL.frame_since(script, sh["script_revision"], no) if changed else None
-            stale = f"{stale}; episode {no} changed in revision {', '.join(changed)}" + (f" ({'; '.join(outside)})" if outside else "") if changed else ""
-        verdict = P.verdict_of(sb, v.root)
-        if stale:
-            v.add("stale", "VP10 storyboard", sb, stale, f"python3 src/prod/sbcheck.py {v.rel(sb)}; restage the changed beats ({doc}a)" if older else
-                  f"python3 src/prod/sbdraft.py {season_id} --episodes {no} --revision (it keeps what the script did not change, and marks what the director "
-                  f"stages again; {doc}d); then python3 src/prod/sbcheck.py {v.rel(sb)} (0 errors), and its approval")
-            continue
-        if verdict != "approved":
-            state = R.state(sb, VP["storyboard"], v.root)
-            approve = (f"python3 src/prod/sbcheck.py {v.rel(sb)} (0 errors); read it once; "
-                       f"python3 src/prod/accept.py storyboard {sb.name[:-3]} --by producer")
-            if state in ("none", "stale", "pass"):          # there, and its approval is owed (new, or changed after it)
-                held = AC.still_open(sb, season_id, no, v.root) if alone else []
-                v.add("made" if state == "none" else "stale", "VP10 storyboard", sb,
-                      ("not approved yet" if state == "none" else "changed after its approval") + (f"; it waits: {'; '.join(held)}" if held else ""))
-                if ND is not None and ND.asked(sb):         # a format whose rules ask for the list, before the approval
-                    needs_row(v, sb)
-                if not held or v.next is None:              # what holds it has its own row above
-                    v.owe(VP["storyboard"], approve if not held else f"it waits: {held[0]}")
-            else:                                           # sent back: the director fills it again
-                v.add("revise", "VP10 storyboard", sb, "", f"resume the director with the notes on {v.rel(sb)} ({doc}a)")
-            continue
-        pieces = [d for _, _, d in P.pieces_in(ep_dir) if P.read_header(d / "piece.md")[0]]
-        pieces = [d for d in pieces if P.read_header(d / "piece.md")[0].get("storyboard") == sb.name[:-3]]
-        accepted = bool(pieces) and P.read_header(pieces[-1] / "piece.md")[0].get("status") in ("ready_for_owner", "approved", "dropped")
-        moved, ahead = AC.staging_changed(sb, v.root), [] if accepted else AC.own_open(sb, v.root)[0]      # (its acceptance has asked for it: the engine need not lay it out again)
-        pack = pieces[-1] / "checks" / "blocking.json" if pieces else None
-        looked = pack and pack.is_file() and R.state(pack, VP["blocking"], v.root) == "pass"         # the director passed the picture: it stands
-        v.add("stale" if moved and not looked else "approved", "VP10 storyboard", sb,
-              "; ".join(filter(None, [moved, f"its film was begun ahead of its build, and is accepted only when this is done: {'; '.join(ahead)}" if ahead else ""])), moved)
-        if not pieces:
-            v.add("missing", "VP13 open_piece", ep_dir, f"episode {no}",
-                  f"python3 src/prod/newpiece.py {sb.name[:-3]} --platforms <codes>; then what it names ({doc}b)")
-            continue
-        pdir = pieces[-1]
-        ph, _ = P.read_header(pdir / "piece.md")
-        status, cid = ph.get("status"), pdir.name
-        owner = ph.get("owner") or {}
-        if not older and status == "in_progress" and owner.get("verdict") == "FIX":       # the owner's FIX is owed (VP26)
-            v.add("revise", "VP26 route_notes", pdir / "piece.md",
-                  f'the owner asked for a fix (round {owner.get("rounds")}): the last line of its "Owner notes"',
-                  f"a fix order for {cid} to one function (the sound to VP19, the motion to VP17, the staging to VP10, the story "
-                  f"to VP28, how he or a thing is drawn to VP29: the kit, then the frames again; {doc}c); then its checks again and "
-                  f"python3 src/prod/accept.py piece {cid} --by producer")
-            continue
-        if older or status in ("approved", "dropped"):
-            v.add("approved" if status == "approved" else ("made" if status in ("ready_for_owner", "dropped") else "missing"),
-                  "VP24 accept_piece", pdir / "piece.md", f'status "{status}"' + ("" if status != "ready_for_owner" else ": waits for the owner"),
-                  f"the maker finishes {cid} ({doc}b)")
-            continue
-        blk = pdir / "checks" / "blocking.json"
-        try:
-            blocked_from = json.loads(blk.read_text(encoding="utf-8")) if blk.is_file() else None
-        except json.JSONDecodeError:
-            blocked_from = None
-        if blk.is_file() and not P.made_from(blocked_from, sb):   # the storyboard was restaged after this scene was blocked
-            v.add("stale", "VP14 block_scene", blk, f"{cid} was blocked from an older storyboard",
-                  f"resume the maker of {cid}: block the scene against the storyboard as it is now (blocking.py), then the director looks again ({doc}b)")
-            continue
-        parts = P.scene_parts(pdir)                 # a video made in segments: one part file per segment
-        laid = LY.start_of(ph, sb.name[:-3], v.root)       # laid out with the scene kit: two programs block it, and nobody does it again
-        lost = RV.unsearched(pdir, ph) if blk.is_file() else ""
-        back = blk.is_file() and R.state(blk, VP["blocking"], v.root) in ("fail", "revise")
-        late, kept = LY.behind(pdir, v.root)        # the layout changed after these parts were made from it; kept: and nobody has worked in them
-        write = "the layout changed since its shots were put there" if kept else "" if (pdir / "checks" / LY.REPORT).is_file() else "its shots become the picture's files"
-        again = f"python3 src/prod/layout.py {cid} ({write}), then python3 src/prod/blocking.py {cid} ({doc}b)"
-        state = v.by_record("VP14 block_scene", blk, VP["blocking"],
-                            (f"the director sent the laid-out film back, and the layout was changed since: when every note is in {v.rel(laid)}, {again}") if laid and back and kept else
-                            (f"the director sent the laid-out film back: resume the builder of lot {laid.parent.name} with the notes (the shots are mended in "
-                             f"{v.rel(laid)}), then python3 src/prod/layout.py {cid} and python3 src/prod/blocking.py {cid} ({doc}b)") if laid and back else
-                            (f"the film is laid out ({v.rel(laid)}), so no maker blocks it: "
-                             + (f"python3 src/prod/layout.py {cid} ({write}), then " if write else "")
-                             + f"the pack: python3 src/prod/blocking.py {cid} ({doc}b)") if laid else
-                            (f"a video made in {len(parts)} segments: the film maker blocks one after the other (seg-<n>.js; "
-                             f"python3 src/prod/blocking.py {cid} --segment <n>), then the pack of the whole video: "
-                             f"python3 src/prod/blocking.py {cid} ({doc}b)") if parts else
-                            f"the film maker blocks {cid} ({doc}b)",
-                            (f"{again}; then " if kept else "") + (f"before the director looks: {lost}: draw the blocked film once (render.py --piece={cid} --frames), run them, look at what they "
-                             f"name ({doc}b, step 2a); then " if lost else "")
-                            + f"resume the director on {v.rel(pdir / 'checks' / 'blocking.jpg')}; then python3 src/prod/accept.py blocking {cid} --by director",
-                            note=late)
-        if state != "approved":
-            continue
-        if laid and (pdir / "checks" / LY.REPORT).is_file():                        # two programs blocked it
-            animators = f"the film maker (the shots stand in its file{'s' if parts else ''}, the motion is still to be made)"
-        else:
-            animators = "resume the film maker"
-        limits_row(v, pdir / "report.md", f"python3 src/prod/toollimit.py from-report {cid}")
-        final = pdir / str((ph.get("files") or {}).get("final"))
-        begun = (P.read_header(pdir / "report.md")[0] or {}) if (pdir / "report.md").is_file() else {}
-        if begun.get("goes_on_from") and not final.is_file():      # it begins as the film the owner passed (newpiece.py): what it mends is still to be made
-            v.add("made", "VP13 open_piece", pdir / "piece.md", f"begun as {begun['goes_on_from']}, which the owner has passed")
-            v.owe("VP24b polish", f"what {cid} mends stands in its piece.md (\"change_note\"): each thing by the function that owns it, and as a row of review.md's last table; "
-                                  f"then python3 src/prod/closing.py {cid} (plan/production/review-recipe.md §4)")
-            continue
-        mended = RR.mended(pdir, RR.read(pdir, "final.json") or {}) if final.is_file() else ()
-        if mended:                                  # its scene was changed after the render: before anybody looks at that film
-            v.add("stale", "VP18 render", final, *mended)
-        unseen = RV.owed(pdir, ph, v.root) if final.is_file() and R.state(pdir / "report.md", VP["piece"], v.root) != "pass" else None
-        if unseen and ph.get("review"):             # the finished film is looked at before anybody accepts it (review-recipe.md)
-            page = pdir / "review.md"
-            v.add("made" if page.is_file() else "missing", "VP24a review_film", page, unseen, RV.turn(pdir, ph, v.root))
-            if page.is_file():                      # the page is there, the look is still owed: before the piece is accepted
-                v.owe("VP24a review_film", RV.turn(pdir, ph, v.root))
-        elif unseen:                                # an older piece whose hero was drawn in a new view: the producer looks at him large, first
-            v.add("missing", "VP24 screening", pdir / "checks" / "screening.json", unseen, f"python3 src/prod/screening.py {cid}")
-        done = v.by_record("VP23 report_piece", pdir / "report.md", VP["piece"],
-                    (f"{animators} of {cid}: animate; then one run for the whole video: render, sound, finish, "
-                     f"check, report ({doc}b)") if parts else
-                    f"{animators} of {cid}: animate, render, sound, finish, check, report ({doc}b)",
-                    f"look at {v.rel(pdir / 'checks' / 'final.jpg')}; then python3 src/prod/accept.py piece {cid} --by producer",
-                    note=f'piece status "{status}"')
-        if done == "approved" and status == "ready_for_owner":      # accepted: where the owner's review stands (after_the_makers)
-            v.add("made", "VP24 accept_piece", pdir / "piece.md", f'status "{status}": '
-                  + (f"a better version of {passed['id']}, which has the owner's OK" if (passed := P.with_the_ok(ep_dir, ph)) else "waits for the owner"))
+        for sb in sbs[-1:] if older else list({fmt: p for fmt, _, p in P.storyboards_in(ep_dir)}.values()):       # (the newest page of each format)
+            film_rows(v, season_id, script, no, ep_dir, sb, there, rev, older, alone, doc)
     v.at = None
     for no in sorted(script["episodes"]) if alone else []:    # each episode goes on by itself
         mine = next(((function, todo) for at, function, todo in v.steps if at == no), None)
@@ -734,10 +616,154 @@ def production_view(v, season_id, script):
               f"{len(mine)} of this season; open: {', '.join(still) or 'none'} (settled at the season's end, VP27)")
 
 
+def film_rows(v, season_id, script, no, ep_dir, sb, there, rev, older, alone, doc):
+    """The rows of an episode's storyboard and of the films made from it: what each still needs, up to its acceptance."""
+    sh, _ = P.read_header(sb)
+    stale = of_revision(sh, rev, need=not older)
+    if stale and (sh or {}).get("script_revision"):       # an episode the newer revisions did not change still holds
+        changed = SL.changed_since(script, sh["script_revision"], no)
+        outside = SL.frame_since(script, sh["script_revision"], no) if changed else None
+        stale = f"{stale}; episode {no} changed in revision {', '.join(changed)}" + (f" ({'; '.join(outside)})" if outside else "") if changed else ""
+    verdict = P.verdict_of(sb, v.root)
+    if stale:
+        v.add("stale", "VP10 storyboard", sb, stale, f"python3 src/prod/sbcheck.py {v.rel(sb)}; restage the changed beats ({doc}a)" if older else
+              f"python3 src/prod/sbdraft.py {season_id} --episodes {no} --revision (it keeps what the script did not change, and marks what the director "
+              f"stages again; {doc}d); then python3 src/prod/sbcheck.py {v.rel(sb)} (0 errors), and its approval")
+        return
+    if verdict != "approved":
+        state = R.state(sb, VP["storyboard"], v.root)
+        approve = (f"python3 src/prod/sbcheck.py {v.rel(sb)} (0 errors); read it once; "
+                   f"python3 src/prod/accept.py storyboard {sb.name[:-3]} --by producer")
+        if state in ("none", "stale", "pass"):          # there, and its approval is owed (new, or changed after it)
+            held = AC.still_open(sb, season_id, no, v.root) if alone else []
+            v.add("made" if state == "none" else "stale", "VP10 storyboard", sb,
+                  ("not approved yet" if state == "none" else "changed after its approval") + (f"; it waits: {'; '.join(held)}" if held else ""))
+            if ND is not None and ND.asked(sb):         # a format whose rules ask for the list, before the approval
+                needs_row(v, sb)
+            if not held or v.next is None:              # what holds it has its own row above
+                v.owe(VP["storyboard"], approve if not held else f"it waits: {held[0]}")
+        else:                                           # sent back: the director fills it again
+            v.add("revise", "VP10 storyboard", sb, "", f"resume the director with the notes on {v.rel(sb)} ({doc}a)")
+        return
+    pieces = [d for _, _, d in P.pieces_in(ep_dir) if P.read_header(d / "piece.md")[0]]
+    pieces = [d for d in pieces if P.read_header(d / "piece.md")[0].get("storyboard") == sb.name[:-3]]
+    accepted = bool(pieces) and P.read_header(pieces[-1] / "piece.md")[0].get("status") in ("ready_for_owner", "approved", "dropped")
+    moved, ahead = AC.staging_changed(sb, v.root), [] if accepted else AC.own_open(sb, v.root)[0]      # (its acceptance has asked for it: the engine need not lay it out again)
+    pack = pieces[-1] / "checks" / "blocking.json" if pieces else None
+    looked = pack and pack.is_file() and R.state(pack, VP["blocking"], v.root) == "pass"         # the director passed the picture: it stands
+    v.add("stale" if moved and not looked else "approved", "VP10 storyboard", sb,
+          "; ".join(filter(None, [moved, f"its film was begun ahead of its build, and is accepted only when this is done: {'; '.join(ahead)}" if ahead else ""])), moved)
+    if not pieces:
+        v.add("missing", "VP13 open_piece", ep_dir, f"episode {no}",
+              f"python3 src/prod/newpiece.py {sb.name[:-3]} --platforms <codes>; then what it names ({doc}b)")
+        return
+    now = [pieces[-1]]
+    if not older:                                   # of each film the version that is asked for something: the one that is made, the one that was sent back; else the newest
+        now = sorted({OUT.asked_of(at) for at in there.values()} & set(pieces), key=OUT.number_of) or now
+    for pdir in now:
+        version_rows(v, season_id, no, sb, pdir, older, doc)
+
+
+def version_rows(v, season_id, no, sb, pdir, older, doc):
+    """The rows of one version of a film, from its blocking to its acceptance."""
+    ph, _ = P.read_header(pdir / "piece.md")
+    status, cid = ph.get("status"), pdir.name
+    if not older and OUT.taken_back(pdir, ph, v.root):          # words of the owner are owed (VP26), or a finished film that the producer took back
+        v.add("revise", "VP26 route_notes", pdir / "piece.md", OUT.in_words(OUT.film_of(pdir, ph, v.root)["back"] or OUT.words_about(pdir, v.root)),
+              f"the note goes to the one function that owns it (the sound to VP19, the motion to VP17, the staging to VP10, the story "
+              f"to VP28, how he or a thing is drawn to VP29: the kit, then the frames again; {doc}c); the next version mends it, and begins as this film: "
+              f"{OUT.next_version(ph)}")
+        return
+    done = OUT.is_finished(pdir, ph, v.root)                                      # (another film of this episode is asked for something)
+    if older or status == "dropped" or done:
+        word = "" if status != "ready_for_owner" else ": finished; no word of the owner yet" if done else f": {BEFORE_RECORDS}"
+        v.add("approved" if status == "approved" else ("made" if status in ("ready_for_owner", "dropped") else "missing"),
+              "VP24 accept_piece", pdir / "piece.md", f'status "{status}"{word}',
+              f"the maker finishes {cid} ({doc}b)")
+        return
+    if ph.get("format") == "photo":                 # no program makes or measures one: its panels, its page, and a look at each
+        owed = OUT.owed_by(pdir, ph, v.root)
+        v.add("missing", "VP24 accept_piece", pdir / "piece.md", f'a photo; status "{status}"' + (f"; it answers: {OUT.in_words(owed)}" if owed else ""),
+              f"its panels and its piece.md (plan/production/maker-checklist.md §4); then python3 src/prod/accept.py piece {cid} --by producer{OUT.LOOKED}"
+              + (' --mended "<what became of each of those words>"' if owed else ""))
+        return
+    blk = pdir / "checks" / "blocking.json"
+    try:
+        blocked_from = json.loads(blk.read_text(encoding="utf-8")) if blk.is_file() else None
+    except json.JSONDecodeError:
+        blocked_from = None
+    if blk.is_file() and not P.made_from(blocked_from, sb):   # the storyboard was restaged after this scene was blocked
+        v.add("stale", "VP14 block_scene", blk, f"{cid} was blocked from an older storyboard",
+              f"resume the maker of {cid}: block the scene against the storyboard as it is now (blocking.py), then the director looks again ({doc}b)")
+        return
+    parts = P.scene_parts(pdir)                 # a video made in segments: one part file per segment
+    laid = LY.start_of(ph, sb.name[:-3], v.root)       # laid out with the scene kit: two programs block it, and nobody does it again
+    lost = RV.unsearched(pdir, ph) if blk.is_file() else ""
+    back = blk.is_file() and R.state(blk, VP["blocking"], v.root) in ("fail", "revise")
+    late, kept = LY.behind(pdir, v.root)        # the layout changed after these parts were made from it; kept: and nobody has worked in them
+    write = "the layout changed since its shots were put there" if kept else "" if (pdir / "checks" / LY.REPORT).is_file() else "its shots become the picture's files"
+    again = f"python3 src/prod/layout.py {cid} ({write}), then python3 src/prod/blocking.py {cid} ({doc}b)"
+    state = v.by_record("VP14 block_scene", blk, VP["blocking"],
+                        (f"the director sent the laid-out film back, and the layout was changed since: when every note is in {v.rel(laid)}, {again}") if laid and back and kept else
+                        (f"the director sent the laid-out film back: resume the builder of lot {laid.parent.name} with the notes (the shots are mended in "
+                         f"{v.rel(laid)}), then python3 src/prod/layout.py {cid} and python3 src/prod/blocking.py {cid} ({doc}b)") if laid and back else
+                        (f"the film is laid out ({v.rel(laid)}), so no maker blocks it: "
+                         + (f"python3 src/prod/layout.py {cid} ({write}), then " if write else "")
+                         + f"the pack: python3 src/prod/blocking.py {cid} ({doc}b)") if laid else
+                        (f"a video made in {len(parts)} segments: the film maker blocks one after the other (seg-<n>.js; "
+                         f"python3 src/prod/blocking.py {cid} --segment <n>), then the pack of the whole video: "
+                         f"python3 src/prod/blocking.py {cid} ({doc}b)") if parts else
+                        f"the film maker blocks {cid} ({doc}b)",
+                        (f"{again}; then " if kept else "") + (f"before the director looks: {lost}: draw the blocked film once (render.py --piece={cid} --frames), run them, look at what they "
+                         f"name ({doc}b, step 2a); then " if lost else "")
+                        + f"resume the director on {v.rel(pdir / 'checks' / 'blocking.jpg')}; then python3 src/prod/accept.py blocking {cid} --by director",
+                        note=late)
+    if state != "approved":
+        return
+    if laid and (pdir / "checks" / LY.REPORT).is_file():                        # two programs blocked it
+        animators = f"the film maker (the shots stand in its file{'s' if parts else ''}, the motion is still to be made)"
+    else:
+        animators = "resume the film maker"
+    limits_row(v, pdir / "report.md", f"python3 src/prod/toollimit.py from-report {cid}")
+    final = pdir / str((ph.get("files") or {}).get("final"))
+    begun = (P.read_header(pdir / "report.md")[0] or {}) if (pdir / "report.md").is_file() else {}
+    if begun.get("goes_on_from") and not final.is_file():      # it begins as the finished film before it (newpiece.py): what it mends is still to be made
+        v.add("made", "VP13 open_piece", pdir / "piece.md", f"begun as {begun['goes_on_from']}, which was finished")
+        v.owe("VP24b polish", f"what {cid} mends stands in its piece.md (\"change_note\"): each thing by the function that owns it, and as a row of review.md's last table; "
+                              f"then python3 src/prod/closing.py {cid} (plan/production/review-recipe.md §4)")
+        return
+    mended = RR.mended(pdir, RR.read(pdir, "final.json") or {}) if final.is_file() else ()
+    if mended:                                  # its scene was changed after the render: before anybody looks at that film
+        v.add("stale", "VP18 render", final, *mended)
+    owed = OUT.owed_by(pdir, ph, v.root)        # older versions were sent back: this one says what became of each of those words
+    accept = (f"python3 src/prod/accept.py piece {cid} --by producer"
+              + (' --mended "' + "; ".join(f"{n}: " * (len(owed) > 1) + "<what is seen now, at which second>" for n in range(1, len(owed) + 1)) + '"' if owed else ""))
+    unseen = RV.owed(pdir, ph, v.root) if final.is_file() and R.state(pdir / "report.md", VP["piece"], v.root) != "pass" else None
+    late = OUT.said_after(owed, pdir, ph)
+    if late and not mended:                     # nobody has worked on it since they were said: the mend comes before the look and the acceptance
+        v.add("revise", "VP24b polish", final, f"this film was all made before {OUT.in_words(late)}",
+              f"what it does not have right yet is mended first, each thing by the function that owns it ({doc}c), then python3 src/prod/closing.py {cid}. When it has all of it right "
+              "already, " + (f"the film review comes next all the same: {RV.turn(pdir, ph, v.root)}" if unseen and ph.get("review") else f"its acceptance says so: {accept}"))
+        return
+    if unseen and ph.get("review"):             # the finished film is looked at before anybody accepts it (review-recipe.md)
+        page = pdir / "review.md"
+        v.add("made" if page.is_file() else "missing", "VP24a review_film", page, unseen, RV.turn(pdir, ph, v.root))
+        if page.is_file():                      # the page is there, the look is still owed: before the piece is accepted
+            v.owe("VP24a review_film", RV.turn(pdir, ph, v.root))
+    elif unseen:                                # an older piece whose hero was drawn in a new view: the producer looks at him large, first
+        v.add("missing", "VP24 screening", pdir / "checks" / "screening.json", unseen, f"python3 src/prod/screening.py {cid}")
+    v.by_record("VP23 report_piece", pdir / "report.md", VP["piece"],
+                (f"{animators} of {cid}: animate; then one run for the whole video: render, sound, finish, "
+                 f"check, report ({doc}b)") if parts else
+                f"{animators} of {cid}: animate, render, sound, finish, check, report ({doc}b)",
+                f"look at {v.rel(pdir / 'checks' / 'final.jpg')}; then {accept}",
+                note=f'piece status "{status}"' + (f"; it answers: {OUT.in_words(owed)}" if owed else ""))
+
+
 def output_row(v, season_id):
-    """The last row, the other end of the order: what the owner has passed, in the one folder another project reads."""
+    """The last row, the other end of the order: the finished films, in the one folder another project reads."""
     said = OUT.state(season_id, v.root)
-    if said:                                                # (nothing has the OK yet: no row)
+    if said:                                                # (nothing is finished yet: no row)
         todo = f"python3 src/output.py {season_id}"
         v.add(said[0], "the output", OUT.page_of(season_id, v.root), said[1], f"put it right, then {todo}" if said[0] == "revise" else todo)
 
@@ -749,9 +775,9 @@ def episode_pages(v, season_id, script, scope, doc):
         page, v.at = P.staging_page(season_id, v.root, no), no
         if isinstance(scope, list) and no not in scope or not page.is_file() and P.once_approved(season_id, no, v.root):
             continue
-        if owner_passed(page.parent):                       # nothing is asked of it now (done_rows)
+        if all_finished(OUT.films_of(page.parent, v.root)):              # nothing is asked of it now (done_rows)
             if page.is_file():
-                v.add("approved" if R.state(page, VP["staging"], v.root) == "pass" else "made", "VP3 stage_season", page, f"episode {no}: its video has the owner's OK")
+                v.add("approved" if R.state(page, VP["staging"], v.root) == "pass" else "made", "VP3 stage_season", page, f"episode {no}: its film is finished")
             continue
         said = SG.owed(season_id, no, v.root) if page.is_file() else ""
         if said:
@@ -762,27 +788,29 @@ def episode_pages(v, season_id, script, scope, doc):
     v.at = None
 
 
-def owner_passed(ep_dir):
-    """The newest video of an episode's folder when the owner passed it, or None. A new version that is opened after it is the newest:
-    then everything is asked again."""
-    found = [d for _, _, d in P.pieces_in(ep_dir)]
-    return found[-1] if found and (P.read_header(found[-1] / "piece.md")[0] or {}).get("status") == "approved" else None
+def all_finished(there):
+    """True when every film of an episode is finished (there: outputlib.films_of): none is being made, sent back or only said to be finished. A new
+    version that is opened after it is being made: then everything is asked again."""
+    return bool(there) and all(at["out"] and not (at["work"] or at["back"] or at["typed"]) for at in there.values())
 
 
-def done_rows(v, pdir, script):
-    """The rows of an episode whose video has the owner's OK: its storyboard and the video, and one word when the script has moved on
+def done_rows(v, there, script):
+    """The rows of an episode whose films are finished: the storyboard and each film, and one word when the script has moved on
     since (a new row of the cast, a word of the show). A new version starts from the script as it is then."""
-    h, no = P.read_header(pdir / "piece.md")[0] or {}, v.at
-    sb = pdir.parent / f"{h.get('storyboard')}.md"
-    if sb.is_file():
-        was = (P.read_header(sb)[0] or {}).get("script_revision")
-        moved = SL.changed_since(script, was, no) if was else []
-        news = "; ".join(f"revision {r['Revision'].strip()} changed {r['Episodes'].strip()}" for r in script["revisions"] if r["Revision"].strip() in moved)
-        held = R.state(sb, VP["storyboard"], v.root) == "pass"          # (verdict_of asks for the script's letter too)
-        v.add("approved" if held else "made", "VP10 storyboard", sb,
-              "; ".join(x for x in ("" if held else "changed after its approval", f"the script has moved on since ({news})" if news else "",
-                                    "nothing is asked of it until a new version of the video is opened" if news or not held else "") if x))
-    v.add("approved", "VP24 accept_piece", pdir / "piece.md", f'status "{h.get("status")}"')
+    no, seen = v.at, set()
+    for pdir, h in sorted((at["out"] for at in there.values()), key=lambda q: OUT.number_of(q[0])):
+        sb = pdir.parent / f"{h.get('storyboard')}.md"
+        if sb.is_file() and sb not in seen:
+            seen.add(sb)
+            was = (P.read_header(sb)[0] or {}).get("script_revision")
+            moved = SL.changed_since(script, was, no) if was else []
+            news = "; ".join(f"revision {r['Revision'].strip()} changed {r['Episodes'].strip()}" for r in script["revisions"] if r["Revision"].strip() in moved)
+            held = R.state(sb, VP["storyboard"], v.root) == "pass"          # (verdict_of asks for the script's letter too)
+            v.add("approved" if held else "made", "VP10 storyboard", sb,
+                  "; ".join(x for x in ("" if held else "changed after its approval", f"the script has moved on since ({news})" if news else "",
+                                        "nothing is asked of it until a new version of the film is opened" if news or not held else "") if x))
+        ok = h.get("status") == "approved"
+        v.add("approved" if ok else "made", "VP24 accept_piece", pdir / "piece.md", f'status "{h.get("status")}"' + ("" if ok else ": finished; no word of the owner yet"))
 
 
 def lot_and_script(season, lot):
@@ -793,14 +821,13 @@ def lot_and_script(season, lot):
 
 
 def open_fixes(season_id, root):
-    """The videos whose fix the owner is waiting for (the newest version of each episode's video): [text]."""
+    """The films whose fix is owed to the owner, until a version that answers it is finished: [text]."""
     out = []
     for _, ep_dir in P.episode_dirs(season_id, root):
-        found = [d for _, _, d in P.pieces_in(ep_dir)]
-        h = (P.read_header(found[-1] / "piece.md")[0] or {}) if found else {}
-        if h.get("status") == "in_progress" and (h.get("owner") or {}).get("verdict") == "FIX":
-            out.append(f"the owner's FIX of {found[-1].name} is open (round {h['owner'].get('rounds')}, VP26; "
-                       f"plan/production/video-production.md §5c)")
+        for at in OUT.films_of(ep_dir, root).values():
+            for film, h in {w["film"]: w["header"] for w in at["back"] if w["who"] == "the owner"}.items():
+                out.append(f"the owner's FIX of {film.name} is open (round {(h.get('owner') or {}).get('rounds')}, VP26; plan/production/video-production.md §5c)"
+                           + (f": {at['work'][0].name}, which is being made, mends it" if at["work"] else ""))
     return out
 
 

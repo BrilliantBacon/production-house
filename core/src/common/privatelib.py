@@ -50,7 +50,7 @@ def names(core=PL.CORE):
     out = [f.name for f in sorted(top.iterdir()) if f.is_file()] + [FOLDERS_PAGE]
     for folder in (Path(core).name, EXAMPLE):
         for at, dirs, files in os.walk(top / folder):
-            dirs[:] = sorted(d for d in dirs if d not in (*PL.JUNK, ".git", "node_modules", "out"))
+            dirs[:] = sorted(d for d in dirs if d not in (*PL.JUNK, ".git", "node_modules", "out") and not d.startswith(".venv"))
             out += [os.path.relpath(os.path.join(at, f), top).replace(os.sep, "/") for f in sorted(files) if f not in PL.JUNK]
     return out
 

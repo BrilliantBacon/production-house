@@ -51,7 +51,7 @@ The recipe is written once, for every series. What belongs to one series is an i
 | Folder | What goes in it | Whose |
 |---|---|---|
 | `input/` | `character.md`: who the main character is (once); the order pages: one for each season, one for each new story | the user's |
-| `output/` | one folder for each season with films the owner passed | written by program only |
+| `output/` | one folder for each season with finished films | written by program only |
 | `plan/` | `state.md`, `log.md`, `run-log.md`, `tool-limits.md`, `core-bugs.md`, the two lessons pages | the project's |
 | `plan/story/`, `plan/production/`, `plan/series/`, this page, the two operating pages | the working rules of the two modules: `story-writer.md` and `video-production.md` (the class pages), `producer.md` (the main program), the forms, the checklists, the craft guides | links to the core |
 | `components/` | the character (`brands/`), its settings, its kits, its stories (the Story writer's pages and the locked scripts), its series pages | the project's |
@@ -69,7 +69,7 @@ The recipe is written once, for every series. What belongs to one series is an i
   - **Minor** = adds or rewords only.
   - Every change gets a changelog line: what, why, source (owner note + piece ID, a finding from the numbers, or a fix).
 - **A season is a series with one format** (`plan/production/producer.md` §1a; its production file is made by `src/prod/seasonsetup.py`). A test that is thrown away uses `s90`–`s97`; a test the owner may keep takes the next number (`s98` and `s99` are kept for the programs' tests).
-- A content piece is **frozen when the owner approves it**. Any later change is a new piece with a parent.
+- A content piece is **frozen when it is finished** (accepted: from then on it stands in the output). Any later change is a new piece with a parent, a mend that the owner asks for too.
 
 ## IDs
 File and folder names are the IDs. Numbers inside an ID sort as numbers, not as text (e1000 comes after e101).
@@ -81,7 +81,7 @@ File and folder names are the IDs. Numbers inside an ID sort as numbers, not as 
 | season (series) | `{brand}-s{nn}` | `<code>-s01` | `s00` = one-off pieces |
 | episode | `{season}e{nnn}` | `<code>-s01e003` | 3 digits; a dropped episode keeps its number |
 | storyboard | `{episode}-{format}-sb{n}` | `<code>-s01e003-short-sb2` | one ID for each version |
-| content piece | `{episode}-{format}-v{n}` | `<code>-s01e003-short-v1` | the folder and the final file. Before the owner's OK, fixes stay inside one version; after it, any change is the next free number |
+| content piece | `{episode}-{format}-v{n}` | `<code>-s01e003-short-v1` | the folder and the final file. Until the film is accepted, fixes stay inside one version; after that, any change is the next free number |
 | setting, kit | `{brand}-{words}` | `<code>-<style>` | a file or a folder of that name |
 | component version | `major.minor` | `1.0` | an input names it as `<id>@<version>` |
 | version of the core | `core-v{n}` | `core-v1` | a tag in the house's git |

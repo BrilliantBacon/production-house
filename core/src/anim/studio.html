@@ -17,6 +17,9 @@
   #tt { font-variant-numeric: tabular-nums; min-width: 190px; }
   #note { color: #f6c177; }
 </style>
+<!-- p5 (since 2.4) looks for its messages in the browser's language when it starts: beside this page, then on the internet. It is told here that it has them:
+     a picture needs none, and is drawn without a look outside. The number is that of the p5 in package.json -->
+<script>try { localStorage.setItem(navigator.language + '-2.4.0', '{}'); } catch (e) { /* then it looks, and render.mjs says so */ }</script>
 <script src="node_modules/p5/lib/p5.min.js"></script>
 <script src="node_modules/p5.brush/dist/p5.brush.js"></script>
 </head>

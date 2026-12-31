@@ -9,6 +9,9 @@ usage: python3 src/prod/render.py --piece=<content_id> --sheet=0.5,1,1.5 --cols=
                                                                   (the kit with that lot's desk laid over it: desk.py)
        python3 src/prod/render.py --check-machine [--brand=<id>]  (is everything here that the engine needs? It draws
                                                                    one frame of that brand's kit, or of the first kit)
+       python3 src/prod/render.py --left-open                     (did a render leave its browser open? It is closed, and its
+                                                                   temporary files go. Every render closes its own by itself;
+                                                                   this makes sure, at the end of a day's work)
        python3 src/prod/render.py --path=<file>                   (that file's path as the owner opens it on this computer)
 
 Every flag goes to the engine of the season as it is: for the 2D engine, the list is at the top of
@@ -58,6 +61,11 @@ def main(argv=None):
     if asked is not None:
         print(renderlib.there(Path(asked).resolve()))
         return 0
+    if "--left-open" in args:
+        ok, said = renderlib.left_open()
+        print(f"{'OK' if ok else 'ERROR'} browsers of renders: {said}")
+        print(json.dumps({"errors": 0 if ok else 1}))
+        return 0 if ok else 1
     if "--check-machine" in args:
         rows = renderlib.check_machine(next((x.split("=", 1)[1] for x in args if x.startswith("--brand=")), None))
         for ok, what, said in rows:

@@ -54,7 +54,7 @@ VIDEO_COLS = ["id", "start", "end", "track", "what"]
 PHOTO_COLS = ["id", "source", "framing", "pose and acting", "style", "text", "zone"]
 TRACKS = {"shot", "read", "transition", "camera", "sfx", "voice", "music"}
 TEXT_TRACK_RE = re.compile(r"^text:(?P<style>[^@\s]+)@(?P<zone>\S+)$")
-THIRDS = "|".join(P.FACE_THIRDS)
+THIRDS = "|".join((*P.FACE_THIRDS, P.NO_FACE))
 SHOT_RE = re.compile(rf"^(?P<framing>[a-z][a-z0-9_-]*) \(face (?P<third>{THIRDS})\):")
 PANEL_FRAMING_RE = re.compile(rf"^(?P<framing>[a-z][a-z0-9_-]*) \(face (?P<third>{THIRDS})\)$")
 ROW_ID_RE = re.compile(r"^([A-Za-z]+)[0-9]+$")           # R12, S3, X0, P7 (a shot's ID is letters: A, B … AA)
@@ -1096,7 +1096,8 @@ class Lint:
                 reach, reach_id = s["b"], s["id"]
         if reach != D:
             self.E("D1", reach_id, f"the shots end at {P.secs(reach)}, not at duration_s {P.secs(D)}")
-        self.shot_framing, missing = {}, {}
+        self.shot_framing, missing, empty = {}, {}, set()
+        self.empty = empty                                                       # the shots without him ("face none") whose framing is not in the kit yet
         for s in shots:
             m = SHOT_RE.match(s["what"])
             if not m:
@@ -1107,15 +1108,19 @@ class Lint:
             fr = m.group("framing")
             if fr not in self.framings:
                 missing.setdefault(fr, []).append(s["id"])
-                self.no_framing.append(s["id"])
+                (empty.add if m.group("third") == P.NO_FACE else self.no_framing.append)(s["id"])
                 continue
             self.shot_framing[s["id"]] = fr
             self.use_framing(fr)
-            third = self.framings[fr].get("face_third")
+            third = P.NO_FACE if P.no_face(self.framings[fr]) else self.framings[fr].get("face_third")
             if third and m.group("third") != third:
                 self.W("B3", s["id"], f'says "face {m.group("third")}", but the framing table gives {fr} "face {third}"')
         for fr, ids in missing.items():
             who = self.build().framing(fr)
+            if who and empty.issuperset(ids):                                    # its camera comes with its lot; of his face there is nothing to wait for
+                self.rep.info("B3", ids[0], f'the framing "{fr}" comes with {who}; {self.main} is not seen in it ("face {P.NO_FACE}"), so this page waits for no measure of it '
+                                            f'({P.plural(len(ids), "shot")}: {", ".join(ids)})')
+                continue
             if who:
                 self.wait("B3", ids[0], f'waits for {who}: the framing "{fr}" ({P.plural(len(ids), "shot")}: {", ".join(ids)})')
                 self.waiting += ids
@@ -1130,6 +1135,8 @@ class Lint:
         if first["id"] in self.no_framing:
             self.not_checked.append(f"that {first['id']}, the first shot, is whole-body (B2)")
         fr = self.shot_framing.get(first["id"])
+        if first["id"] in empty:
+            self.E("B2", first["id"], f'the first shot says "face {P.NO_FACE}": frame 0 must show {self.main}\'s whole head and body')
         if fr and self.framings[fr].get("whole_body") is not True:
             self.E("B2", first["id"], f'the first shot is "{fr}", which doesn\'t show the whole body '
                                       f'(whole_body: false): frame 0 must show {self.main}\'s whole head and body')
@@ -1439,8 +1446,8 @@ class Lint:
             z0, z1 = self.zones[t["zone"]]
             for s in shots:
                 fr = getattr(self, "shot_framing", {}).get(s["id"])
-                if not P.overlaps(t["a"], t["b"], s["a"], s["b"]):
-                    continue
+                if not P.overlaps(t["a"], t["b"], s["a"], s["b"]) or s["id"] in getattr(self, "empty", ()) or P.no_face(self.framings.get(fr)):
+                    continue                                                     # (no face is in it that a text could cover)
                 if not fr:
                     lost[t["id"]] = s["id"]
                     continue
@@ -1522,7 +1529,7 @@ class Lint:
             else:
                 fr = fm.group("framing")
                 self.use_framing(fr)
-                third = self.framings[fr].get("face_third")
+                third = P.NO_FACE if P.no_face(self.framings[fr]) else self.framings[fr].get("face_third")
                 if third and fm.group("third") != third:
                     self.W("C5", rid, f'says "face {fm.group("third")}", but the framing table gives {fr} "face {third}"')
             if not fr:
@@ -1607,7 +1614,7 @@ class Lint:
             else:
                 for w, ids in self.new_words.items():
                     self.W("C1", ids[0], f'one new word "{w}" (not on the word lists): the picture must show its meaning')
-        est = [f for f in self.used_framings if self.framings.get(f, {}).get("measured") is not True]
+        est = [f for f in self.used_framings if self.framings.get(f, {}).get("measured") is not True and not P.no_face(self.framings.get(f))]
         if est:
             self.W("C5", "-", f'the framing bands of {", ".join(est)} are estimates ("measured" is not true in '
                               f'capabilities.md): the zone checks use them until they are measured on rendered frames')

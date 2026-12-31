@@ -1,8 +1,8 @@
-<!-- Working rules of Video production (functions VP8, VP16, VP18, VP24a, VP24b): how a picture or a film is looked at. v1.3. For every series and every format. -->
+<!-- Working rules of Video production (functions VP8, VP16, VP18, VP24a, VP24b): how a picture or a film is looked at. v1.4. For every series and every format. -->
 
 # The review recipe
 
-*How a video is looked at before the owner sees it. In a studio nobody shows the client a film that was only checked for "is it what we planned?". It is screened on the big screen, somebody searches it picture by picture, the small things go on a list, and one last round mends them. This page says how we do that, so that the same review comes out whoever does it.*
+*How a video is looked at before it goes out. This is the last gate: after it the video stands in the output, and nobody has watched it but us. In a studio nobody shows the client a film that was only checked for "is it what we planned?". It is screened on the big screen, somebody searches it picture by picture, the small things go on a list, and one last round mends them. This page says how we do that, so that the same review comes out whoever does it.*
 
 **The order of the page:** §1 the rules of every look, large or small. §2 which look uses what. **§3 the film review, step by step.** §4 the polish round. §5 what the owner is told. §6 how we know that it works.
 
@@ -66,11 +66,11 @@
 4. **What stays, stays with a reason:** "it cannot be drawn that way", "it would cost the rhythm". "No time" is none. "Small" is one only when nothing else sends the film back (§1).
 5. **Two rounds at most.** What is still open then is a *must*, and the video goes back to its blocking or its kit; or it stays, and the owner is told.
 6. **When a finding comes up in a second video** it is no finding any more but a fault of a function: one row in `plan/core-bugs.md`.
-7. **A round after the owner's OK** (small things that were named and stayed, or that the owner names beside the OK) makes the next version of the film; the passed file stays as it is, and nothing waits for the round. The version begins as the film the owner passed, with this page in it (`video-production.md` §5b step 1), so the round goes on where the last one ended: each thing is a row of §9 with who found it, the mends go to their functions, one command closes the film, and it is laid beside the very file the owner saw. **Only the places that were meant may differ.** The same eyes look once more, at these places alone.
+7. **A round after the film is finished** (what the owner sends back; small things that were named and stayed, or that the owner names beside an OK; a fault that we find later) makes the next version of the film; the finished file is never changed. The version begins as that film, with this page in it (`video-production.md` §5b step 1), so the round goes on where the last one ended: each thing is a row of §9 with who found it, the mends go to their functions, one command closes the film, and it is laid beside the very file that went out. **Only the places that were meant may differ.** The same eyes look once more, at these places alone. When it is accepted, it takes the older one's place in the output.
 
 ## 5. What the owner is told
-The owner watches and listens; everything else is our work. The message is short, and it is written after the producer's own pass:
-- what the video is, how long, and what is new in it since the owner's last word, in two or three sentences;
+The video is in the output, and the owner watches and listens there when they like; everything else is our work. The message is short, asks for no OK, and is written after the producer's own pass:
+- where the video is (its path in `output/`), what it is, how long, and what is new in it since the owner's last word, in two or three sentences;
 - **what we cannot judge ourselves:** the sound by ear, the movement at full speed, whether it is funny. At most three questions, each with its minute and second;
 - what stays although we saw it, and why. The video list (`storypack.py --videos`) takes it from the page's findings. Nothing is hidden: a fault the owner finds and we had seen is worse than the fault;
 - never a verdict before it is on the record, and never "it is finished" while a *must* is open.

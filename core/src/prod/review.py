@@ -486,7 +486,7 @@ def sheets_and_reports(film):
 def pace(film):
     """[(from, to, what is still)]: where he does not move, where the film stays in one picture, the longest shots, the longest time
     without a new beat."""
-    out, stays = [(a, b, "nothing of him moves") for a, b in film.report("filmcheck.json").get("holds") or [] if b - a >= 1.5], film.report(STAYS[0])
+    out, stays = [(a, b, "nothing of him moves") for a, b in film.report("filmcheck.json").get("holds") or [] if b - a >= 1.5 - 1e-6], film.report(STAYS[0])      # (8.04 - 6.54 is a hair less than 1.5)
     out += [(r["from"], r["to"], f"one picture: the same place at the same size for {r['to'] - r['from']:.1f} s, over its cuts") for r in stays.get("stay") or []]
     out += [(r["from"], r["to"], f"one picture that comes back unchanged: {r['times']} times, {r['seconds']:g} s of this stretch") for r in stays.get("back") or []]
     beats = [(float(r["start"]), float(r["end"])) for r in film.rows("read")]

@@ -43,6 +43,7 @@ _door()
 
 FORMATS = ("short", "long", "photo")
 FACE_THIRDS = ("upper", "middle", "lower")          # where the face sits in a framing: a storyboard's word and the kit's table's
+NO_FACE = "none"                                    # a shot's word for a framing in which the main character is not seen: it waits for no measure
 EPISODE_RE = re.compile(r"^(?P<series>(?P<brand>[a-z]{2,4})-s[0-9]+)e(?P<ep>[0-9]+)$")
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 REF_RE = re.compile(r"^(?P<id>[a-z0-9][a-z0-9-]*)@(?P<version>[0-9]+\.[0-9]+)$")
@@ -105,6 +106,11 @@ def die(report, check, rid, msg, code=1):
     sys.exit(code)
 
 
+def no_face(framing):
+    """True for a framing of the kit's table in which the main character is not seen: "face_third": null, and no bands. Nothing of it is measured."""
+    return isinstance(framing, dict) and "face_third" in framing and not any(framing.get(k) for k in ("face_third", "face_y", "head_y"))
+
+
 # ---------- times and ranges ----------
 def hs(value):
     """A time in whole hundredths of a second: round(t × 100), half up. '4.90' -> 490.
@@ -127,6 +133,16 @@ def hs(value):
 def is_number(value):
     """True for an int or float header value (not a bool)."""
     return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def shown(value, limit, decimals):
+    """A measured number as a message shows it beside the limit it broke: rounded to `decimals`, or to as many more as
+    it takes to tell the two apart ("20.04 s … at most 20 s", never "20 s … at most 20 s")."""
+    for d in range(decimals, 7):
+        text = f"{value:.{d}f}"
+        if abs(float(text) - limit) > 1e-9:
+            break
+    return text
 
 
 def secs(cs):
@@ -473,8 +489,8 @@ def pieces_in(ep_dir):
 
 
 def with_the_ok(ep_dir, header):
-    """The header of the film with the owner's OK that this version goes on from, itself or over other versions (a better version beside
-    it: no second answer is owed), or None."""
+    """The header of the film with the owner's OK that this version goes on from, itself or over other versions (a better version of
+    it), or None."""
     seen = set()
     while header.get("status") != "approved" and header.get("change_type") == "fix" and header.get("parent") not in seen | {None}:
         seen.add(header["parent"])

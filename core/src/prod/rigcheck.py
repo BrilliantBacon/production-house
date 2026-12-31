@@ -17,8 +17,8 @@ plan/log.md); with a film's name and its seconds, those frames alone, and all th
 of a finished piece to the list; `:shots` takes the middle of every shot. A frame that does not repeat (two renders look
 different) is refused by --add. The new rows are written before they are named as added, and before the older frames are looked at:
 a run that is cut off later has kept what it said it had.
-**A film the owner passed is held from that day on:** the producer adds it with `:shots` (accept.py owner says so). The next
-episodes' lots draw in the very files it was made with, and it may be rendered again. The check of a lot names a passed film of its
+**A finished film is held from that day on:** the producer adds it with `:shots` (accept.py piece says so). The next
+episodes' lots draw in the very files it was made with, and it may be rendered again. The check of a lot names a finished film of its
 season that is not in the list.
 
 **What "the same" means** (pictures.py): the same file, byte for byte; or, when the file differs, a picture an eye could not
@@ -80,14 +80,15 @@ import threading                         # noqa: E402
 from concurrent.futures import ThreadPoolExecutor        # noqa: E402
 from pathlib import Path                 # noqa: E402
 
-import numpy as np                       # noqa: E402
-
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))        # the libraries both modules share
+import ownpython                         # noqa: E402,F401  (first: the house's own Python, which has numpy)
+import numpy as np                       # noqa: E402
 import desk as DK                        # noqa: E402
 import kitcheck                          # noqa: E402
 import kitlib as K                       # noqa: E402
 import lots as LO                        # noqa: E402
+import outputlib as OUT                  # noqa: E402
 import pictures as PC                    # noqa: E402
 import prodlib as P                      # noqa: E402
 import records as R                      # noqa: E402
@@ -95,7 +96,7 @@ import renderlib                         # noqa: E402
 import waive as WV                       # noqa: E402
 
 ROOT = P.ROOT
-RENEW, OWNER, ACCEPTED = "VP7 renew_pictures", "VP26 route_notes", "VP24 accept_piece"
+RENEW = "VP7 renew_pictures"
 BROWSERS = 4                             # that draw at the same time, whatever is asked for
 SLOTS = threading.BoundedSemaphore(BROWSERS)
 READERS = 8                              # pictures read side by side
@@ -767,16 +768,40 @@ def seconds_of(piece, said):
     return [round((a + b) / 2, 2) for a, b in zip(at, at[1:]) if b > a]
 
 
+def held_before(kit, film, header, root=ROOT):
+    """The folder of the nearest film that a version comes from, mend after mend, of which the list holds frames, or None."""
+    have = {f.get("piece") for f in read_list(list_of(kit, root))["frames"]}
+    while header.get("change_type") == "fix" and header.get("parent"):
+        film = Path(film).parent / header["parent"]
+        if film.name in have:
+            return film
+        header = P.read_header(film / "piece.md")[0] or {}
+    return None
+
+
+def drawn_alike(film, before):
+    """True when a version's scene is, word for word, that of a film it comes from (only its sound was mended, say): no shot of it is drawn otherwise."""
+    scene = lambda f: {p.name: re.sub(rf"(?<![\w-]){re.escape(f.name)}(?![0-9])", "", p.read_text(encoding="utf-8"))                     # noqa: E731
+                       for p in [f / "scene.js", *P.scene_parts(f), f / P.MOMENTS_JS] if p.is_file()}
+    return (film / "scene.js").is_file() and scene(film) == scene(before)
+
+
+def add_command(kit, film, header, root=ROOT):
+    """The command that holds the kit to a finished film (its folder): the middle of every shot. Of a version that mends another one only what is new goes in; the
+    rest is held with the film it comes from (when that one is in the list)."""
+    before = held_before(kit, film, header, root)
+    return f"python3 src/prod/rigcheck.py {kit['id']} --add {Path(film).name}:" + (f"<a second in each shot that differs from {before.name}>" if before else "shots")
+
+
 def not_held(kit, frames, report, root=ROOT):
-    """A line for each film of this build's season that has passed (by the owner's word, or by the producer's while the build went on
-    for other films) and of which the list has no frame."""
+    """A line for each finished film of this build's season (accepted by the producer, or with an OK of the owner; one that was sent back or
+    dropped since is not finished) of which the list has no frame. (A photo has no shots: nothing of it is drawn anew. And a version whose scene
+    is that of the film it comes from is held with that one.)"""
     build, have = Path(report).resolve().parent, {f["piece"] for f in frames}
-    films = sorted(build.parent.glob("*e[0-9]*/*/piece.md")) if build.name == "build" else []
-    def passed(f):
-        return ("the owner passed it" if (R.latest(f, OWNER, root) or {}).get("owner_verdict") == "OK" else
-                "it passed while the build goes on" if (R.latest(f.parent / "report.md", ACCEPTED, root) or {}).get("alone") else "")
-    return [f"WARN film {f.parent.name}: {passed(f)}, and no frame of it is held: a lot could change it without a word. python3 src/prod/rigcheck.py {kit['id']} --add {f.parent.name}:shots"
-            for f in films if f.parent.name not in have and passed(f)]
+    films = {f.parent: P.read_header(f)[0] or {} for f in sorted(build.parent.glob("*e[0-9]*/*/piece.md"))} if build.name == "build" else {}
+    loose = {film: h for film, h in films.items() if film.name not in have and h.get("format") != "photo" and OUT.is_finished(film, h, root)}
+    return [f"WARN film {film.name}: it is finished, and no frame of it is held: a lot could change it without a word. {add_command(kit, film, h, root)}"
+            for film, h in loose.items() if not (before := held_before(kit, film, h, root)) or not drawn_alike(film, before)]
 
 
 def whose(kit, report, desk=False, root=ROOT):

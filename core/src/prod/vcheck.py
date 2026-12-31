@@ -68,13 +68,15 @@ import subprocess                        # noqa: E402
 import tokenize                          # noqa: E402
 from pathlib import Path                 # noqa: E402
 
-import numpy as np                       # noqa: E402
-
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "video"))         # the finish: its reading of the loudness
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))        # the libraries both modules share
+import ownpython                         # noqa: E402,F401  (first: the house's own Python, which has numpy)
+import numpy as np                       # noqa: E402
 import header as H                       # noqa: E402
 import hearlib as HL                     # noqa: E402
 import kitlib as K                       # noqa: E402
+import loudness as LN                    # noqa: E402
 import prodlib as P                      # noqa: E402
 import renderrec as RR                   # noqa: E402
 from cuecheck import off, rows_as_seen   # noqa: E402
@@ -117,15 +119,10 @@ def ffprobe(path):
 
 def audio_stats(path):
     """(integrated LUFS, true peak dBTP, momentary loudness values, the same with one value for every 100 ms of the file)
-    of the first sound stream."""
-    r = run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-map", "0:a:0", "-af",
-             "ebur128=peak=true:metadata=1,ametadata=mode=print:file=-", "-f", "null", "-"], text=True)
-    i = re.findall(r"I:\s+(-?[\d.]+) LUFS", r.stderr)
-    tp = re.findall(r"Peak:\s+(-?[\d.]+|-inf) dBFS", r.stderr)
-    m = np.array([float(x) for x in re.findall(r"lavfi\.r128\.M=(\S+)", r.stdout)])
-    if not i or not tp:
-        raise ValueError("no loudness could be measured (no sound stream?)")
-    return float(i[-1]), float(tp[-1]), m[m > -70][4:], m       # the first 0.4 s of M is only filling up
+    of the first sound stream: as measured, not rounded (loudness.py reads the meter, for the finish and for this check)."""
+    i, tp, m = LN.readings(path)
+    m = np.array(m)
+    return i, tp, m[m > -70][4:], m       # the first 0.4 s of M is only filling up
 
 
 def level_track(path):
@@ -205,12 +202,12 @@ def loudness_order(rep, cid, path, sb, lead, cues_file=None):
            "next_loudest_at_s": round(at_out, 2)}
     if i < o:
         rep.error("order", cid, f"the storyboard's loudest moment ({row}, {a:.2f} to {b:.2f} s) is not the loudest in the "
-                                f"finished file: the sound at {at_out:.2f} s is {o - i:.1f} dB louder (50 ms windows). Turn "
+                                f"finished file: the sound at {at_out:.2f} s is {P.shown(o - i, 0, 1)} dB louder (50 ms windows). Turn "
                                 f"that sound down for this video (the palette's s.trim), then the sound, the finish and "
                                 f"this check again")
     elif i - o < lead:
         rep.warn("order", cid, f"the storyboard's loudest moment ({row}) leads the next loudest sound (at {at_out:.2f} s) by "
-                               f"only {i - o:.1f} dB in the finished file (under {lead:g}): trim that sound (s.trim), or "
+                               f"only {P.shown(i - o, lead, 1)} dB in the finished file (under {lead:g}): trim that sound (s.trim), or "
                                f"name it in the listening notes for the owner's ear")
     return got
 
@@ -395,14 +392,15 @@ def one_gain(held, theirs, tol):
 
 
 def background(rep, cid, r, bed, ref, tol):
-    """The check "bed": a piece's numbers r (bed: its quiet stretches, not rounded) against the reference piece's numbers."""
+    """The check "bed": a piece's numbers r (bed: its quiet stretches, not rounded) against the reference piece's numbers (its own quiet
+    stretches, not rounded either: "_bed"). Bed by bed the levels are whole tenths, and are compared as such."""
     mine, theirs = r.get("beds"), ref.get("beds")
     mix = [x for x in (r, ref) if x.get("beds") and not x["_one_bed"]]
     if not mix or not mine or not theirs:
-        d = bed - ref["bed_lufs"]
+        d = bed - ref["_bed"]
         r["bed_vs_ref_db"] = round(d, 1)
         if abs(d) > tol:
-            rep.warn("bed", cid, f"the background sound is {d:+.1f} dB against the reference piece "
+            rep.warn("bed", cid, f"the background sound is {'+' if d > 0 else '-'}{P.shown(abs(d), tol, 1)} dB against the reference piece "
                                  f"({bed:.1f} against {ref['bed_lufs']:.1f} LUFS; more than {tol:g} dB apart). A planned change, "
                                  f"like rain that stops, also shows here"
                                  + (f". Not bed by bed: {'the reference piece' if mine else 'this piece'} tells no bed that plays alone (a "
@@ -544,7 +542,7 @@ def colours(rep, cid, folder, path, video, frames):
     at = frames // 2
     drawn = folder / "renders" / "frames" / f"f{at:05d}.jpg"
     a = small_picture(drawn, "bt601") if drawn.is_file() else None
-    b = small_picture(path, said, seek=(at + .25) * float(den or 1) / float(num)) if a is not None else None
+    b = small_picture(path, said, seek=max(0.0, at - .25) * float(den or 1) / float(num)) if a is not None else None      # (ffmpeg gives the first picture that is not before it)
     if a is None or b is None:
         return
     strong = a.max(axis=2) - a.min(axis=2)                              # the most coloured fifth shows a wrong matrix best
@@ -554,7 +552,7 @@ def colours(rep, cid, folder, path, video, frames):
     off_by = np.abs(np.median((b - a)[mask], axis=0))
     if off_by.max() > COLOUR_OFF:
         rep.error("colour", cid, f"picture {at} of the file is not shown in the colours it was drawn in: red, green and blue are off by "
-                                 f"{off_by[0]:.0f}, {off_by[1]:.0f} and {off_by[2]:.0f} of 255 (at most {COLOUR_OFF:g}). Finish it again (finish.py)")
+                                 f"{', '.join(P.shown(v, COLOUR_OFF, 0) for v in off_by[:2])} and {P.shown(off_by[2], COLOUR_OFF, 0)} of 255 (at most {COLOUR_OFF:g}). Finish it again (finish.py)")
 
 
 def check_sound(rep, folder, path, h, fmt, out, root=P.ROOT, ref=None, bed_tol=1.0, lead=3.0):
@@ -569,15 +567,15 @@ def check_sound(rep, folder, path, h, fmt, out, root=P.ROOT, ref=None, bed_tol=1
         loud = fmt.get("loudness") or {}
         lo, hi = loud.get("pass_lufs") or [None, None]
         if lo is not None and not lo <= lufs <= hi:
-            rep.error("loudness", cid, f"{lufs:.1f} LUFS is outside {lo} to {hi}")
+            rep.error("loudness", cid, f"{P.shown(lufs, lo if lufs < lo else hi, 1)} LUFS is outside {lo} to {hi}")
         if loud.get("max_tp_db") is not None and tp > loud["max_tp_db"]:
-            rep.error("loudness", cid, f"the true peak {tp:.1f} dBTP is above {loud['max_tp_db']}")
-        out.update(lufs=lufs, tp_db=tp)
+            rep.error("loudness", cid, f"the true peak {P.shown(tp, loud['max_tp_db'], 1)} dBTP is above {loud['max_tp_db']}")
+        out.update(lufs=round(lufs, 1), tp_db=round(tp, 1))
         sb, cues = P.id_path(h.get("storyboard") or "-", root), folder / "checks" / "cues.json"
         sb = Path(sb) if sb and Path(sb).is_file() and str(sb).endswith(".md") else None      # a piece made from a storyboard (VP19 to VP21)
         if len(m) >= 20:
             bed = float(np.percentile(m, BED_PERCENTILE))
-            out.update(bed_lufs=round(bed, 1), loudest_over_bed_db=round(float(m.max()) - bed, 1))
+            out.update(_bed=bed, bed_lufs=round(bed, 1), loudest_over_bed_db=round(float(m.max()) - bed, 1))
             beds, events, one = sounds(sb, cues) if sb else ([], [], False)
             alone = beds_alone(every, beds, events, len(every) * STEP) if beds else {}
             if alone:
@@ -670,7 +668,7 @@ def check_piece(rep, folder, root=P.ROOT, ref=None, bed_tol=1.0, lead=3.0):
         out["frame0_ratio"] = round(ratio, 3)
         need = (fmt.get("first_frame") or {}).get("min_ratio")
         if need is not None and ratio < need:
-            rep.error("frame0", cid, f"frame 0 is dark: its brightness is {ratio:.2f} of the median frame's "
+            rep.error("frame0", cid, f"frame 0 is dark: its brightness is {P.shown(ratio, need, 2)} of the median frame's "
                                      f"(at least {need})")
         fl = {**FLASH, **(fmt.get("flash") or {})}
         n, at = worst_second(lum, real_fps or 24, fl["min_change"])
@@ -698,9 +696,9 @@ def check_piece(rep, folder, root=P.ROOT, ref=None, bed_tol=1.0, lead=3.0):
 
 def told(r):
     """The numbers as they are printed and saved. A piece with one bed all through, measured by its quiet stretches, names
-    no beds ("_one_bed" is only for the comparison)."""
+    no beds. What begins with "_" is only for the comparison with another piece."""
     by_bed = any("vs_ref_db" in b for b in (r.get("beds") or {}).values())
-    return {k: v for k, v in r.items() if k != "_one_bed" and (k != "beds" or by_bed or not r["_one_bed"])}
+    return {k: v for k, v in r.items() if not k.startswith("_") and (k != "beds" or by_bed or not r["_one_bed"])}
 
 
 def summary_line(cid, r):
@@ -740,7 +738,7 @@ def sound_alone(rep, args):
     fmt, _ = P.load_component("format", P.parse_ref((h.get("uses") or {}).get("format"))[0], P.ROOT)
     out = {}
     check_sound(rep, folder, path, h, fmt, out, P.ROOT, None, args.bed_tol, args.lead)
-    out = told(out) if "_one_bed" in out else out
+    out = told(out)
     (folder / "checks").mkdir(exist_ok=True)
     (folder / "checks" / "vcheck-sound.json").write_text(json.dumps({"piece": folder.name, "file": HL.SOUND_ONLY, "file_sha1": P.sha1_of(path), "errors": rep.errors,
                                                                       "warnings": rep.warnings, "numbers": out}, indent=1) + "\n", encoding="utf-8")

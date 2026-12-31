@@ -37,6 +37,7 @@ from pathlib import Path                 # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))        # the libraries both modules share
 import header as H                       # noqa: E402
+import outputlib as OUT                  # noqa: E402
 import prodlib as P                      # noqa: E402
 import records as R                      # noqa: E402
 import renderlib as RL                   # noqa: E402
@@ -94,6 +95,12 @@ def clean(block):
 def mmss(cs):
     s = cs / 100
     return f"{int(s // 60)}:{s % 60:05.2f}"
+
+
+def minutes(seconds):
+    """A length in words, rounded once and as a whole: 119.6 s is "2 min 0 s" (never "1 min 60 s")."""
+    m, s = divmod(int(seconds + .5), 60)
+    return f"{m} min {s} s"
 
 
 def episode_part(rep, no, ep_dir, fmt):
@@ -210,7 +217,7 @@ def build(rep, season_id, root=P.ROOT):
         "## The season",
         "",
         f"- **Format:** {fmt}, {P.plural(len(eps), 'episode')} ({ready} with an approved storyboard), "
-        f"about {int(total // 60)} min {int(round(total % 60))} s in all",
+        f"about {minutes(total)} in all",
     ]
     if "**Logline:**" not in thread:
         head.append(f"- **Logline:** {sh.get('logline') or '-'}")
@@ -224,19 +231,37 @@ def build(rep, season_id, root=P.ROOT):
 
 def video_shown(ep_dir, fmt):
     """(folder, piece header, the newer version that is in work or None) of the video the owner is shown of an episode, or None: the
-    newest one made from its approved storyboard. While that page is worked on for a better version, the newest one that was accepted
-    or that the owner has seen: a finished video is not "not made yet" because somebody makes a better one."""
+    one that stands in the output; else the newest one made from its approved storyboard. While that page is worked on for a better version, the newest
+    one that was accepted or that the owner has seen: a finished video is not "not made yet" because somebody makes a better one."""
+    by_record = P.season_process(P.series_of(ep_dir.name)) == 3                  # (of a season made before the records, the list stays as it was)
+    out = [at["out"][0] for (f, _), at in OUT.films_of(ep_dir).items() if f == fmt and at["out"]] if by_record else []
     got, pieces = approved_storyboard(ep_dir, fmt), []
     for f, n, folder in P.pieces_in(ep_dir):
         h, problem = P.read_header(folder / "piece.md")
         if f == fmt and not problem:
             final = (h.get("files") or {}).get("final")
             pieces.append((n, folder, h, bool(final) and (folder / final).is_file()))
-    made = [q for q in pieces if q[3]]
-    best = max([q for q in made if got and q[2].get("storyboard") == got[0].name[:-3]]
+    made = [q for q in pieces if q[3] or q[1] in out]                             # (a finished film whose work file was cleared away stands in the output)
+    made = [q for q in made if q[2].get("status") != "dropped"] or made if by_record else made
+    best = max([q for q in made if q[1] in out] or [q for q in made if got and q[2].get("storyboard") == got[0].name[:-3]]
                or [q for q in made if q[2].get("status") in ("ready_for_owner", "approved") or (q[2].get("owner") or {}).get("verdict") == "FIX"], key=lambda q: q[0], default=None)
-    newer = max((q for q in pieces if best and q[0] > best[0]), key=lambda q: q[0], default=None)
+    newer = max((q for q in pieces if best and q[0] > best[0] and not (by_record and q[2].get("status") == "dropped")), key=lambda q: q[0], default=None)
     return best and (best[1], best[2], newer and newer[1].name)
+
+
+def where_it_stands(folder, header, root=P.ROOT):
+    """The state of a film in the owner's words."""
+    if OUT.taken_back(folder, header, root):
+        return "sent back: the next version mends it"
+    return {"ready_for_owner": "finished", "approved": "finished, with your OK"}.get(header.get("status"), header.get("status"))
+
+
+def in_the_output(season_id, folder, header, root=P.ROOT):
+    """The film as it stands in the output, or, when it is not there, its work file."""
+    films = (OUT.read(season_id, root) or {}).get("films") or []
+    name = next((f["files"][0]["file"] for f in films if f.get("piece") == Path(folder).name and f.get("files")), None)
+    there = OUT.folder_of(season_id, root) / name if name else None
+    return there if there and there.is_file() else Path(folder) / header["files"]["final"]
 
 
 def from_the_checks(folder):
@@ -337,8 +362,8 @@ def build_videos(rep, season_id, root=P.ROOT):
         length = m.get("duration_s")
         total += length or 0
         made += 1
-        passed = P.with_the_ok(ep_dir, h)                 # this one is a better version beside the film with the owner's OK
-        rows.append(f"| {no} | {title} | {length} s | {'approved; a better version stands beside it' if passed else h.get('status')}{'; a newer version is in work' if newer else ''} |")
+        passed = P.with_the_ok(ep_dir, h)                 # this one is a better version of a film with the owner's OK
+        rows.append(f"| {no} | {title} | {length} s | {where_it_stands(folder, h, root)}{'; a newer version is in work' if newer else ''} |")
         page = folder / ("report.md" if (folder / "report.md").is_file() else "piece.md")   # the maker's report (VP23)
         notes = clean(P.section(page.read_text(encoding="utf-8"), "Listening notes"))
         if not notes:
@@ -346,11 +371,11 @@ def build_videos(rep, season_id, root=P.ROOT):
         body += [
             f"## Episode {no}: \"{title}\" ({length} s)",
             "",
-            f"- **Video:** `{RL.there((folder / h['files']['final']).resolve())}`",
-            f"- **Piece:** `{folder.name}` ({h.get('status')}), made {h.get('made') or '-'}; "
+            f"- **Film:** `{RL.there(in_the_output(season_id, folder, h, root).resolve())}`",
+            f"- **Piece:** `{folder.name}` ({where_it_stands(folder, h, root)}), made {h.get('made') or '-'}; "
             f"loudness {m.get('lufs')} LUFS, true peak {m.get('tp_db')} dBTP",
-            *([f"- **A better version of `{passed['id']}`,** which has your OK and stays as it is. What it mends: {h.get('change_note') or '-'}",
-               f"- **The film with your OK:** `{RL.there((ep_dir / passed['id'] / passed['files']['final']).resolve())}`"] if passed else []),
+            *([f"- **A newer version** of `{h['parent']}`. What it mends: {h.get('change_note') or '-'}"] if h.get("change_type") == "fix" and h.get("parent") else []),
+            *([f"- **The film with your OK:** `{RL.there((ep_dir / passed['id'] / passed['files']['final']).resolve())}`"] if passed else []),
             *([f"- **In work:** a newer version, `{newer}`. This is the last finished one."] if newer else []),
             "",
             "### Listen for (the maker's notes)",
@@ -370,15 +395,15 @@ def build_videos(rep, season_id, root=P.ROOT):
     head = [
         f"# Video list: \"{title}\" ({season_id})",
         "",
-        "> **For the owner's production review** (the second of two reviews; the story has its own: "
-        + (f"the movie script, `{sh.get('script')}`" if sh.get("process") == 3 else "`story-pack.md`") + "). Watch and listen to each video: the picture, the timing, the sound. Claude can't hear "
-        "audio, so your ears are the only check of the sound. Reply per video: OK / FIX (what, and where) / DROP. Any "
-        "language is fine.",
+        "> **For the owner: the films, and what to listen for** (the story has its own page: "
+        + (f"the movie script, `{sh.get('script')}`" if sh.get("process") == 3 else "`story-pack.md`") + f"). The finished films stand in `{OUT.FOLDER}/{season_id}/`; "
+        "**nothing waits for an answer.** Claude can't hear audio, so your ears are the only check of the sound. A word on a film is welcome at any time, "
+        "in any language: OK / FIX (what, and where) / DROP.",
         ">",
-        "> To open a video, paste its path into your file browser. Made by "
+        "> To open a film, paste its path into your file browser. Made by "
         "`src/prod/storypack.py --videos`; don't edit this file by hand.",
         "",
-        f"**{made} of {len(eps)} videos made, about {int(total // 60)} min {int(round(total % 60))} s in all.**",
+        f"**{made} of {len(eps)} videos made, about {minutes(total)} in all.**",
         "",
         "| # | Episode | Length | Status |",
         "|---|---|---|---|",

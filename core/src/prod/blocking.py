@@ -74,6 +74,7 @@ import claims as C                       # noqa: E402
 import header as H                       # noqa: E402
 import layout as LY                      # noqa: E402
 import moments                           # noqa: E402
+import outputlib as OUT                  # noqa: E402
 import prodlib as P                      # noqa: E402
 import records as R                      # noqa: E402
 import probe                             # noqa: E402
@@ -294,6 +295,10 @@ def main(argv=None, root=P.ROOT):
     sb, problem = storyboard_of(pdir, root)
     if problem:
         print(f"ERROR blocking - {problem}")
+        return 1
+    why = OUT.closed(pdir, P.read_header(Path(pdir) / "piece.md")[0] or {}, root)
+    if why:
+        print(f"ERROR blocking - {why}")
         return 1
     if a.same is not None and not a.final:        # a word for the report that is there: nothing is drawn
         return stays(pdir, a.same, root)

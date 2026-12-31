@@ -21,9 +21,9 @@ It lists; it decides nothing. Sizes, lots and model sheets are the producer's, i
 --episodes 1 breaks down only those episodes (a pilot made and reviewed before the season: only its things are
 built, and only its storyboard can be approved; accept.py and the view hold the other episodes back). The page then
 says which episodes it covers, and a later run keeps that scope until --episodes names more (they are added: an
-episode that is being made never drops out), or "all". An opened season is never made smaller. More are opened after the
-owner's OK of the pilot's video; when the owner says to go on before it, --owner-go carries those words, and the page's
-header keeps them.
+episode that is being made never drops out), or "all". An opened season is never made smaller. More are opened when the
+pilot's film is finished, for they learn from it; when the owner says to go on before that, --owner-go carries those words, and
+the page's header keeps them.
 
 --orders checks the producer's build orders (content/<season_id>/build/order-<lot>.md, each with "elements": [...]
 in its header) against the breakdown: every element to build or changed is in exactly one order, and no order names
@@ -63,6 +63,7 @@ import hitcheck as HI                    # noqa: E402
 import kitcheck as KC                    # noqa: E402
 import kitlib as K                       # noqa: E402
 import lots as LO                        # noqa: E402
+import outputlib as OUT                  # noqa: E402
 import prodlib as P                      # noqa: E402
 import records as R                      # noqa: E402
 import redraft as RD                     # noqa: E402
@@ -104,23 +105,23 @@ def smaller(season_id, episodes, root=P.ROOT):
 
 
 def pilot_owed(season_id, scope, root=P.ROOT):
-    """Why the next episodes are not opened yet: "" when a video of the episodes the breakdown covers (the pilot) has the
-    owner's OK; else where that video stands."""
+    """Why the next episodes are not opened yet: "" when a film of the episodes the breakdown covers (the pilot) is finished and
+    the owner has not sent it back; else where that film stands."""
     said = []
     for n in scope:
-        found = [d for _, _, d in P.pieces_in(Path(root) / "content" / season_id / f"{season_id}e{n:03d}")]
-        h = (P.read_header(found[-1] / "piece.md")[0] or {}) if found else {}
-        owner = h.get("owner") or {}
-        if h.get("status") == "approved":
+        there = OUT.films_of(Path(root) / "content" / season_id / f"{season_id}e{n:03d}", root).values()
+        if any(at["out"] for at in there):                                  # (a better version that is being made holds nothing up)
             return ""
-        said.append(f"episode {n} has no video yet" if not found else f"{found[-1].name}: " + (
-            f"the owner asked for a fix (round {owner.get('rounds')})" if owner.get("verdict") == "FIX" else
-            "it waits for the owner's review" if h.get("status") == "ready_for_owner" else f'status "{h.get("status")}"'))
+        said += [] if there else [f"episode {n} has no film yet"]
+        for at in there:
+            film, h = at["work"] or at["typed"] or at["newest"]
+            said.append(OUT.in_words(at["back"]) + (f"; {film.name}, which is being made, mends it" if at["work"] else "") if at["back"] else
+                        f"{film.name}: the owner dropped it" if h.get("status") == "dropped" else f'{film.name}: it is not finished (status "{h.get("status")}")')
     return "; ".join(said)
 
 
 def go_of(season_id, root=P.ROOT):
-    """The owner's words that opened the next episodes before the pilot's OK, as the page keeps them, or ""."""
+    """The owner's words that opened the next episodes before the pilot was finished, as the page keeps them, or ""."""
     f = Path(root) / "content" / season_id / "breakdown.md"
     h, problem = P.read_header(f) if f.is_file() else (None, "no file")
     return "" if problem else str(h.get("owner_go") or "")
@@ -138,7 +139,7 @@ def used_in(script, episodes=None):
 def build(season_id, root=P.ROOT, episodes="keep", go=""):
     """(markdown, header dict), or (None, problem text). episodes: a list of episode numbers (only those are broken
     down), None (the whole season), or "keep" (the scope of the breakdown as it stands). go: the owner's words that
-    opened the next episodes before the pilot's OK."""
+    opened the next episodes before the pilot was finished."""
     s = SL.read_script(season_id, root)
     if s is not None and s["lock"] == "changed":
         return None, SL.CHANGED
@@ -748,6 +749,22 @@ def check_orders(sid, head, root=P.ROOT):
         him = HC.main_elements(sid, root)[:1] if first else []            # (he himself does not wait for his own lot, nor does a framing: he is measured in it)
     except (K.KitError, P.ComponentError, OSError, KeyError, ValueError):
         him = []
+    he = HC.main_character(sid, root)
+    if he in head["to_build"] and HC.model_of(sid, he, root)[0] is None:      # nobody knows a drawing of him yet: the owner sees him first, and what asks for that hangs on his lot
+        for name in [n for n in where.get(he, []) if n != "order-hero.md"]:
+            print(f"ERROR orders {name} {he} is the main character, and nobody knows a drawing of him in this style yet: he is ordered in the lot `hero`, alone and first "
+                  f"(video-production.md §5a, step 0). The owner sees his large stills before anything else is built on them")
+            errors += 1
+    name = HC.nobody_is_him(sid, root)
+    new = [i for r in script["cast"] if r["Kind"].strip().lower() == "character" and (i := r["ID"].strip().strip("`")) in head["to_build"]] if name != "" else []
+    if new and name is None:
+        print(f'WARN orders the character page names no main character ("main_character" in its header), and {", ".join(new)} is to be built: no program knows that the owner sees '
+              "somebody new before anything else is built on his looks (video-production.md §5a, step 0)")
+    elif new:                                                               # (the owner would never be shown him: which of them he is hangs on his name)
+        print(f'ERROR orders nobody in the script\'s cast is called "{name}", as the character page calls the main character ("main_character"), and {", ".join(new)} is to be built, of whom '
+              "nobody knows a drawing yet. Both pages give him one name (a locked script keeps its own: write that one on the character page), and he is ordered in the lot `hero`, alone and "
+              "first (video-production.md §5a, step 0)")
+        errors += 1
     for eid in need:
         got, (old, coming), heirs = where.get(eid, []), again.get(eid, ("", None)), season.heirs(eid)
         if first and not got and not old and eid not in him:
@@ -828,10 +845,10 @@ def main(argv=None, root=P.ROOT):
         return 2
     sid, scope = args[0], scope_of(args[0], root)
     if scope and episodes != "keep" and (episodes is None or set(episodes) - set(scope)):     # the season goes on:
-        owed = pilot_owed(sid, scope, root)                                 # after the owner's OK of the pilot
+        owed = pilot_owed(sid, scope, root)                                 # when the pilot's film is finished
         if owed and not go:
-            print(f"ERROR breakdown {sid} the next episodes are opened after the owner's OK of the pilot: {owed}. If the owner "
-                  f"said to go on before it: --owner-go \"<the owner's words>\"")
+            print(f"ERROR breakdown {sid} the next episodes are opened when the pilot's film is finished, for they learn from it: {owed}. If the owner "
+                  f"said to go on before that: --owner-go \"<the owner's words>\"")
             print(json.dumps({"errors": 1}))
             return 1
     if isinstance(episodes, list):

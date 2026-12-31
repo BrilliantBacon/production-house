@@ -90,10 +90,10 @@ import tempfile                          # noqa: E402
 from concurrent.futures import ThreadPoolExecutor         # noqa: E402
 from pathlib import Path                 # noqa: E402
 
-import numpy as np                       # noqa: E402
-
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))        # the libraries both modules share
+import ownpython                         # noqa: E402,F401  (first: the house's own Python, which has numpy)
+import numpy as np                       # noqa: E402
 import kitcheck as KC                    # noqa: E402
 import kitlib as K                       # noqa: E402
 import lots as LO                        # noqa: E402
@@ -321,6 +321,28 @@ def main_elements(season, root=P.ROOT):
     name = str((brand or {}).get("main_character") or "").strip().lower()
     him = [i for i, kind, n in cast if n == name] or [i for i, kind, n in cast if kind == "character"]
     return him + [i for i, kind, n in cast if kind == "ability" and i not in him]
+
+
+def main_character(season, root=P.ROOT):
+    """The ID of the main character in a season's cast (the row with the name the brand calls its "main_character"), or None: a season without him,
+    or no script, brand or kit to ask."""
+    try:
+        brand, _ = P.load_component("brand", K.of_season(season, root)["brand"], root)
+        name = str((brand or {}).get("main_character") or "").strip().lower()
+        return next((r["ID"].strip().strip("`") for r in (SL.read_script(season, root) or {"cast": []})["cast"] if name and r["Name"].strip().lower() == name), None)
+    except (K.KitError, P.ComponentError, OSError, KeyError, ValueError):
+        return None
+
+
+def nobody_is_him(season, root=P.ROOT):
+    """What the character page calls the main character (None: it does not say), when no row of the season's cast has that name and nobody knows a drawing of
+    anybody in this style yet; else "". (A new series whose script calls him otherwise than his page does: no program would know which of the new ones he is.)"""
+    try:
+        brand, _ = P.load_component("brand", K.of_season(season, root)["brand"], root)
+        name, seen = str((brand or {}).get("main_character") or "").strip(), any(model_page(season, "any", root).parent.glob("*.json"))
+    except (K.KitError, P.ComponentError, OSError, KeyError, ValueError):
+        return ""
+    return "" if seen or main_character(season, root) else name or None
 
 
 def other_characters(season, root=P.ROOT):
@@ -563,6 +585,10 @@ def begin(season, lot, by, named, root):
                                   "this lot's own first row, his plain view: he is new, and nobody knows a drawing of him yet (the owner's yes, after the looks, makes it that one)" if new else
                                   f"what this lot's own list draws in its first row: nobody has said which drawing the viewer knows. Look whether it is that one; "
                                   f"then name it, once for all lots: herocheck.py <season> <lot> --known <view> --by producer --note \"<why this one>\""))
+    more = [] if named else [v for v in unlooked(build, lot, others) if v not in views]
+    if more:                                                     # (a drawer makes more stills than the order names)
+        print(f"WARN hero - this look leaves out {P.plural(len(more), 'still')} that the order does not name and nobody has looked at: {', '.join(more)}. "
+              f"A look at them too: begin it again with --views {','.join([*views, *more])}")
     for v in views:
         if rows[v].get("apart"):
             print(f"  {v} is in pieces on purpose ({rows[v]['apart']})")

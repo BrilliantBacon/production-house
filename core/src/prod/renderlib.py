@@ -29,6 +29,7 @@ import time
 from pathlib import Path
 
 import kitlib as K
+import ownpython
 import prodlib as P
 
 ANIM = Path(__file__).resolve().parents[1] / "anim"
@@ -48,6 +49,7 @@ def own_way():
         command(line, args, folder)      the command that runs `node <line> <args>` in that folder: (the command, the folder it is started
                                          from, or None); (None, why) when it cannot
         path(file)                       a file as the engine is to be given it there
+        PROGRAMS = ["…", "…"]            the command that lists the programs there, where there is no `ps` (left_open)
         needs()                          more rows of --check-machine: [(is it there, what, what was found)]"""
     file = Path(MACHINE).expanduser()
     if not MACHINE or (MACHINE == OWN_FILE and not file.is_file()):
@@ -69,6 +71,9 @@ def _module(file):
         raise SystemExit(f'ERROR machine {file}: FLAGS is a list: FLAGS = ["--gpu-angle=vulkan"]')
     if not isinstance(getattr(module, "PLACES", 1), int):
         raise SystemExit(f"ERROR machine {file}: PLACES is a number: PLACES = 8")
+    said = getattr(module, "PROGRAMS", None)
+    if said is not None and not (isinstance(said, (list, tuple)) and said and all(isinstance(x, str) for x in said)):
+        raise SystemExit(f"ERROR machine {file}: PROGRAMS is a command as a list of texts, the program first")
     return module
 
 
@@ -312,22 +317,57 @@ def too_old(said):
     return f": too old, the browser library works with {least[0]}.{least[1]} or newer" if has and least and has < least else ""
 
 
+def left_open():
+    """(ok, what was found, in words): the browsers that a render left open on this computer. They are closed, and the temporary files of
+    renders that are gone are taken away. A browser whose render still runs stays, and so does everybody else's (src/anim/browser.mjs)."""
+    own = getattr(own_way(), "PROGRAMS", None)
+    cmd, cwd = node_command("browser.mjs", ["--left-open", *([f"--list={json.dumps(list(own))}"] if own else [])])
+    code, lines = start(cmd, cwd, 60, False) if cmd else (1, [cwd])
+    got = next((json.loads(l[10:]) for l in lines if l.startswith("LEFT-OPEN ")), None)
+    if code != 0 or got is None:
+        return False, why(lines)[0]
+    said = [f"{got['ended']} left open by a render that is gone, closed now" if got["ended"] else "none was left open"]
+    if got["draw"]:
+        said.append(f"{got['draw']} at work for a render that still runs")
+    if got["folders"]:
+        said.append(f"temporary files of ended renders taken away ({got['folders']} folder{'s' if got['folders'] > 1 else ''})")
+    if got["stay"]:
+        said.append(f"could not be closed: program {', '.join(map(str, got['stay']))} of this computer")
+    return not got["stay"], "; ".join(said)
+
+
+def packages():
+    """(ok, what was found, in words): are the engine's packages here, each in the one version that package.json names? After an update of the house
+    the old ones still lie there, and they may paint otherwise."""
+    page, what = ANIM / "package.json", "run `npm ci` in core/src/anim"
+    asked = json.loads(page.read_text(encoding="utf-8"))["dependencies"] if page.is_file() else {}
+    files = {name: ANIM / "node_modules" / name / "package.json" for name in asked}
+    here = {name: json.loads(f.read_text(encoding="utf-8"))["version"] if f.is_file() else None for name, f in files.items()}
+    if not any(here.values()):
+        return False, f"missing: {what}"
+    off = [f"{name} is missing" if not here[name] else f"{name} {here[name]} (the list says {asked[name]})" for name in asked if here[name] != asked[name]]
+    return not off, f"not as listed: {', '.join(off)}: {what}" if off else ", ".join(f"{name} {version}" for name, version in here.items())
+
+
 def check_machine(brand=None, draw=True):
-    """[(ok, what, said)]: is everything here that the 2D engine needs? The last row draws one real frame of a kit that
-    is here: `brand`'s (render.py --check-machine --brand=<id>), or the first kit card's."""
+    """[(ok, what, said)]: is everything here that the 2D engine needs? One row draws a real frame of a kit that is here: `brand`'s
+    (render.py --check-machine --brand=<id>), or the first kit card's. The last one: is a browser of a render still open (left_open)?"""
     out = []
     brand = brand or first_brand()
     way = own_way()
     if way:
         out.append((True, "this computer's own way to the engine", way.__file__))
     out += [tuple(row) for row in way.needs()] if hasattr(way, "needs") else []
+    what, said = ownpython.state()
+    out.append((what in ("as listed", "other"), "Python and its libraries", f"{said}, {ownpython.whose()}"))
     cmd, cwd = node_command("-v")
     code, lines = start(cmd, cwd, 60, False) if cmd else (1, [cwd])
     node = code == 0 and bool(lines)
     old = too_old(lines[0]) if node else ""
     out.append((node and not old, "Node.js", (lines[0] if lines else "no answer") + old))
     mods = (ANIM / "node_modules" / "puppeteer-core").is_dir()
-    out.append((mods, "src/anim/node_modules", "there" if mods else "missing: run `npm ci` in core/src/anim"))
+    listed, said = packages()
+    out.append((listed, "src/anim/node_modules", said))
     ff = shutil.which("ffmpeg")
     libass = False
     if ff:
@@ -344,4 +384,6 @@ def check_machine(brand=None, draw=True):
         out.append((on_the_card, "Google Chrome on the graphics card",
                     ((gpu + (" (drawn without a graphics card)" if soft else "") + note) if gpu else why(lines)[0])
                     + ("" if on_the_card else "; what to do: plan/production/runbook.md §1")))
+        ok, said = left_open()
+        out.append((ok, "browsers of renders", said))
     return out

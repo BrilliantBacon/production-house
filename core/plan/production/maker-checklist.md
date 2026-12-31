@@ -94,7 +94,7 @@ A program, the engine, a template or a rule that cannot do something, cannot mea
 
 ## 4. A photo
 1. **Panels made for the photo** (`still`): write `still.js`, where panel k is drawn at t = k s (k = 1, 2, …), on the render canvas in `render` (9:16). Render: `python3 src/prod/render.py --piece=<content_id> --stills` (no times: every panel, into `renders/stills/p01.png`, `p02.png`, …; the number of panels is `render.duration_s`).
-2. **Grabbed panels** (`grab:<storyboard_id>@<seconds>`): take the frame from the **textless master** of the parent piece (the approved piece made from that storyboard):
+2. **Grabbed panels** (`grab:<storyboard_id>@<seconds>`): take the frame from the **textless master** of the parent piece (the finished piece made from that storyboard):
    ```bash
    ffmpeg -v error -ss <seconds> -i <parent piece>/renders/master.mp4 -frames:v 1 <piece>/renders/stills/p02.png
    ```
@@ -108,7 +108,8 @@ A program, the engine, a template or a rule that cannot do something, cannot mea
 5. **Checks** (§5): M1, M3, M5, M6, M11, M12 and M14, plus:
    - a 360-px-wide copy (`ffmpeg -i <piece>/renders/p01.png -vf scale=360:-1 <piece>/checks/p01_360.png`): the text must still be readable;
    - the centre 3:4 crop (`grid_safe_x`): the main character and the text stay inside it.
-6. **No program fills a photo's `piece.md` yet.** Fill in the header: `status` (`ready_for_owner`), `engine` (`core` = the core's version, the first line of `python3 src/house.py list`; `commit` = `git rev-parse --short HEAD`; `dirty` = whether `git status --porcelain -- src components` prints anything), `measured.size`, `panels`, `effort`, `made`, `made_by`; and the sections of its body: the build notes, the self-check, the licences.
+6. **No program fills a photo's `piece.md` yet.** Fill in the header: `engine` (`core` = the core's version, the first line of `python3 src/house.py list`; `commit` = `git rev-parse --short HEAD`; `dirty` = whether `git status --porcelain -- src components` prints anything), `measured.size`, `panels`, `effort`, `made`, `made_by`; and the sections of its body: the build notes, the self-check, the licences. The status stays: the acceptance writes it.
+7. **The producer finishes it:** no program measures a photo, so they open every panel, and its copy of 360 px, and accept it with what they saw: `python3 src/prod/accept.py piece <content_id> --by producer --looked "P1: <what is seen, and that its text can be read>; P2: …"`. It is in the output then, one file for each panel, and none of them is changed any more: a mend is the photo's next version, which begins with this one's `still.js`, texts and drawn panels (`newpiece.py`), and says what became of the words it answers (`--mended`).
 
 ## 5. The checks
 **In a video made from a movie script the programs and the director answer most of them:** M1, M3, M13 and M15 with the sheet of one frame per beat; M2 with the strips and `filmcheck.py`; M4 and M5 with `probe.py` (every claim OK) and `cuecheck.py`; M7 with `cuecheck.py` and the two images of the sound; M8, M9, M10 with `vcheck.py`. M6 only when there are text rows. By hand they are made for a photo (§4), and wherever a program cannot look.

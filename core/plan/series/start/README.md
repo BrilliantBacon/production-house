@@ -5,7 +5,7 @@ One series, one project. This folder holds everything of the series `{{code}}`: 
 | Folder | What lies there |
 |---|---|
 | `input/` | what is asked for: `character.md`, who the main character is (once, before anything else); then one page for a story and one for each season (`python3 src/order.py new {{code}}-short1` writes the first, with its blanks) |
-| `output/` | what comes out: for each finished season its script, its films, their covers and their facts. Only the programs write here |
+| `output/` | what comes out: for each season its script and its films, with their covers and their facts, each film as soon as it is finished. Only the programs write here |
 | `plan/` | where the work stands (`state.md`), every decision (`log.md`), the agent runs, the tool limits, the lessons, the faults of the core that were met (`core-bugs.md`) |
 | `components/` | its character, its settings, its kit, its stories (plans and scripts) |
 | `content/` | the work on its films: storyboards, scenes, sounds, reviews, renders |
